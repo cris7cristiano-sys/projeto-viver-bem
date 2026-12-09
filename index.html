@@ -58,17 +58,40 @@
     <button class="saude" onclick="mostrarTela('saude')">❤️ Saúde</button>
   </div>
 
-  <!-- TREINO -->
+  <!-- MODOS DE TREINO -->
   <div id="treino" class="tela">
     <h2>🏋️ Treino</h2>
+    <p>Como você quer treinar hoje?</p>
+    <div class="menu">
+      <button class="menu-card" onclick="mostrarTela('treinoIndividual')"><span>🏋️</span><strong>Treino individual</strong></button>
+      <button class="menu-card" onclick="mostrarTela('meusTreinos')"><span>📋</span><strong>Meus treinos cadastrados</strong></button>
+    </div>
+    <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
+  </div>
+
+  <!-- TREINO INDIVIDUAL: GRUPOS MUSCULARES -->
+  <div id="treinoIndividual" class="tela">
+    <h2>Treino individual</h2>
     <p>Escolha um grupo muscular:</p>
     <div id="gruposMusculares" class="menu"></div>
+    <button class="saude" onclick="mostrarTela('treino')">← Voltar para tipos de treino</button>
+    <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
+  </div>
+
+  <!-- PROGRAMACOES DE TREINO (EDITOR EM ETAPA FUTURA) -->
+  <div id="meusTreinos" class="tela">
+    <h2>Meus treinos cadastrados</h2>
+    <div class="card estado-vazio-treinos">
+      <h3>Nenhuma programação cadastrada</h3>
+      <p>Em breve você poderá criar e organizar seus próprios treinos aqui.</p>
+    </div>
+    <button class="saude" onclick="mostrarTela('treino')">← Voltar para tipos de treino</button>
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
   </div>
 
   <div id="treinoGrupo" class="tela">
     <h2 id="tituloGrupoTreino">🏋️ Treino</h2>
-    <div class="card">
+    <div id="formularioRegistroTreino" class="card">
       <h3>Registrar treino</h3>
       <label>Exercício:</label><br><br>
       <select id="exercicio"></select><br><br>
@@ -79,11 +102,17 @@
       <label>Série 3:</label><input type="number" id="serie3"><br><br>
       <button onclick="registrarTreino()">Salvar treino</button>
     </div>
+    <div id="formularioNovoExercicioTreino" class="card formulario-novo-exercicio">
+      <h3>➕ Adicionar exercício a este grupo</h3>
+      <label for="novoExercicioTreino">Nome do exercício:</label>
+      <input type="text" id="novoExercicioTreino" maxlength="100" placeholder="Ex: Supino inclinado">
+      <button type="button" onclick="adicionarExercicioBiblioteca()">Adicionar exercício</button>
+    </div>
     <div class="card">
       <h3>📊 Histórico de treinos</h3>
       <table id="historicoTreino"><tr><th>Data</th><th>Exercício</th><th>Carga</th><th>S1</th><th>S2</th><th>S3</th></tr></table>
     </div>
-    <button class="saude" onclick="mostrarTela('treino')">← Voltar para grupos</button>
+    <button class="saude" onclick="mostrarTela('treinoIndividual')">← Voltar para grupos</button>
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
   </div>
 

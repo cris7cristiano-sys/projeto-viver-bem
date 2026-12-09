@@ -153,6 +153,19 @@ button {
   outline-offset: 3px;
 }
 
+.estado-vazio-treinos {
+  text-align: center;
+  color: #68756e;
+}
+
+.estado-vazio-treinos h3 {
+  color: #26332d;
+}
+
+.formulario-novo-exercicio button {
+  margin-top: 12px;
+}
+
 .exercicio-sem-meta {
   display: grid;
   grid-template-columns: 1fr 1fr;

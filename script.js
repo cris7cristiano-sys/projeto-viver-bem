@@ -254,8 +254,22 @@ let historicoTreino =
 
 function registrarTreino() {
 
+  if (!treinoEstaDisponivel()) return;
+
   let exercicio =
     document.getElementById("exercicio").value;
+
+  let exercicioBiblioteca = buscarExercicioBiblioteca(exercicio);
+
+  if (!exercicio) {
+    alert("Selecione um exercício para registrar o treino.");
+    return;
+  }
+
+  if (!exercicioPertenceAoGrupoSelecionado(exercicio)) {
+    alert("O exercício selecionado não pertence ao grupo muscular atual.");
+    return;
+  }
 
 
   let carga =
@@ -305,6 +319,10 @@ function registrarTreino() {
 
     exercicio: exercicio,
 
+    exercicioId: exercicioBiblioteca ? exercicioBiblioteca.id : null,
+
+    grupoMuscularId: exercicioBiblioteca ? exercicioBiblioteca.grupoMuscularId : null,
+
     carga: Number(carga),
 
     serie1: Number(serie1),
@@ -330,6 +348,8 @@ function registrarTreino() {
   document.getElementById(
     "cargaTreino"
   ).value = "";
+
+  document.getElementById("exercicio").value = "";
 
 
   document.getElementById(
@@ -357,6 +377,8 @@ function registrarTreino() {
 // ==========================================
 
 function mostrarHistoricoTreino() {
+
+  if (!treinoEstaDisponivel()) return;
 
   let tabela =
     document.getElementById(
@@ -388,7 +410,7 @@ function mostrarHistoricoTreino() {
   `;
 
 
-  historicoTreino.filter(registro => !grupoTreinoSelecionado || obterGrupoExercicio(registro.exercicio) === grupoTreinoSelecionado).forEach(
+  historicoTreino.filter(registro => exercicioPertenceAoGrupoSelecionado(registro.exercicio)).forEach(
     function(registro) {
 
       let novaLinha =
@@ -713,15 +735,40 @@ let metasTreino =
     localStorage.getItem("metasTreino")
   ) || [];
 
-const gruposMusculares = ["Tríceps", "Bíceps", "Perna", "Abdômen", "Ombro", "Costas"];
+const gruposMuscularesPadrao = [
+  { id: "peito", nome: "Peito", ativo: true, ordem: 1 },
+  { id: "costas", nome: "Costas", ativo: true, ordem: 2 },
+  { id: "ombros", nome: "Ombros", ativo: true, ordem: 3 },
+  { id: "biceps", nome: "Bíceps", ativo: true, ordem: 4 },
+  { id: "triceps", nome: "Tríceps", ativo: true, ordem: 5 },
+  { id: "antebraco", nome: "Antebraço", ativo: true, ordem: 6 },
+  { id: "quadriceps", nome: "Quadríceps", ativo: true, ordem: 7 },
+  { id: "posterior-gluteos", nome: "Posterior e Glúteos", ativo: true, ordem: 8 },
+  { id: "panturrilhas", nome: "Panturrilhas", ativo: true, ordem: 9 },
+  { id: "abdomen", nome: "Abdômen", ativo: true, ordem: 10 }
+];
 const grupoSemClassificacao = "Sem grupo";
+const grupoSemClassificacaoId = "__sem_grupo__";
+const versaoEsquemaTreinoAtual = 1;
+const chaveBackupTreino = "backupTreinoAntesMigracao_v1";
+let gruposMusculares = gruposMuscularesPadrao.map(grupo => grupo.nome);
+let gruposTreinoCatalogo = JSON.parse(localStorage.getItem("gruposMuscularesTreino")) || [];
+let bibliotecaExercicios = JSON.parse(localStorage.getItem("bibliotecaExercicios")) || [];
+let versaoEsquemaTreino = Number(localStorage.getItem("treinoSchemaVersion")) || 0;
+let treinoDisponivel = true;
+let mensagemBloqueioTreino = "";
 const iconesGruposMusculares = {
+  "Peito": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 10 10 17l3 17 8 6 4-8 7-2 7 2 4 8 8-6 3-17-10-7-12 5-12-5Z"/><path d="M17 20c4-4 9-4 14 0l1 10-8 5-9-6 2-9ZM47 20c-4-4-9-4-14 0l-1 10 8 5 9-6-2-9Z" class="alvo"/><path d="M32 15v24M15 38l-2 13M49 38l2 13"/></svg>`,
   "Tríceps": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M25 8c4 2 6 6 6 11l-2 8 7 7-4 8-10-8-5-11 2-10c1-3 3-5 6-5Z"/><path d="m29 26 8-3 6 4 1 8-6 8-8-4 4-8-5-5Z" class="alvo"/><path d="m43 27 5-5 5 2-2 7-6 3M24 13l-3-5"/></svg>`,
   "Bíceps": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 12c4 0 7 3 8 7l1 8 7 4 5 8-5 7-12-2-7-8 2-9-3-9c0-3 1-5 4-6Z"/><path d="m29 25 7-4 7 3 3 8-5 8-8 1-6-6 2-6-4-4Z" class="alvo"/><path d="m43 24 4-5 6 1 1 6-6 5M20 12l-4-5"/></svg>`,
   "Perna": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m21 8 20 1 1 11-4 8-2 12 3 14-8 2-5-14-3-11-5-9 3-8Z"/><path d="m22 14 14 1-2 9-7 4-6-5 1-9ZM28 31l9-2-1 11-5 6-4-8Z" class="alvo"/><path d="m38 40 5 14M19 56l12-1M24 12l-3 8"/></svg>`,
   "Abdômen": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m22 8-8 5 3 15 5 8-2 17 10 4 10-4-2-17 5-8 3-15-8-5-8 4-8-4Z"/><path d="m23 20 8-3 8 3-1 7-7 2-7-2-1-7ZM24 31l7-2 7 2-1 7-6 2-6-2-1-7ZM25 41l6-2 6 2v7l-6 3-6-3v-7Z" class="alvo"/><path d="M31 19v30M18 28l5 3M44 28l-5 3"/></svg>`,
-  "Ombro": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M23 12c2-4 5-6 9-6s7 2 9 6l6 3 7 10-5 9-7-4-2 10-8 6-8-6-2-10-7 4-5-9 7-10 6-3Z"/><path d="M19 18c3-4 7-5 11-2l2 8-5 7-9-3-3-5 4-5ZM45 18c-3-4-7-5-11-2l-2 8 5 7 9-3 3-5-4-5Z" class="alvo"/><path d="m18 37-2 16M46 37l2 16M32 17v29"/></svg>`,
-  "Costas": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m23 9-8 5-5 12 7 8 5-4 2 10-4 11 12 5 12-5-4-11 2-10 5 4 7-8-5-12-8-5-9 5-9-5Z"/><path d="m18 18 8-4 6 4 6-4 8 4 3 8-7 8-6-3-4 5-4-5-6 3-7-8 3-8Z" class="alvo"/><path d="M32 18v31M25 23l7 5 7-5M24 39l8 4 8-4"/></svg>`
+  "Ombros": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M23 12c2-4 5-6 9-6s7 2 9 6l6 3 7 10-5 9-7-4-2 10-8 6-8-6-2-10-7 4-5-9 7-10 6-3Z"/><path d="M19 18c3-4 7-5 11-2l2 8-5 7-9-3-3-5 4-5ZM45 18c-3-4-7-5-11-2l-2 8 5 7 9-3 3-5-4-5Z" class="alvo"/><path d="m18 37-2 16M46 37l2 16M32 17v29"/></svg>`,
+  "Costas": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m23 9-8 5-5 12 7 8 5-4 2 10-4 11 12 5 12-5-4-11 2-10 5 4 7-8-5-12-8-5-9 5-9-5Z"/><path d="m18 18 8-4 6 4 6-4 8 4 3 8-7 8-6-3-4 5-4-5-6 3-7-8 3-8Z" class="alvo"/><path d="M32 18v31M25 23l7 5 7-5M24 39l8 4 8-4"/></svg>`,
+  "Antebraço": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m17 11 8-2 5 9-2 9 9 4 7 12-4 8-11-2-8-9-6-15 2-14Z"/><path d="m26 27 8 2 6 10-4 8-8-2-5-8 3-10Z" class="alvo"/><path d="m18 12-4-4M40 47l-2 8M32 31l-1 14"/></svg>`,
+  "Quadríceps": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m20 8 22 1 1 12-5 8-1 13 4 12-9 2-6-13-5-13-5-9 4-13Z"/><path d="m22 14 15 1-2 10-8 6-7-6 2-11ZM28 32l10-3-1 11-6 6-5-7 2-7Z" class="alvo"/><path d="m39 42 4 12M19 55l13-1"/></svg>`,
+  "Posterior e Glúteos": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m19 8 26 1-2 12-5 7 1 13 5 12-9 2-7-14-3-10-3 10-7 14-9-2 5-12 1-13-5-7-2-13Z"/><path d="M22 16c4-4 7-4 10 0l-1 9-7 4-5-6 3-7ZM42 16c-4-4-7-4-10 0l1 9 7 4 5-6-3-7ZM27 32l5-3 5 3-1 9-4 7-4-7-1-9Z" class="alvo"/><path d="M32 12v27M23 43l-4 10M41 43l4 10"/></svg>`,
+  "Panturrilhas": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m17 8 13 1-1 17-4 8 2 17-9 3-4-16 2-13-2-17ZM36 8l12 1-1 17-4 8 2 17-9 3-4-16 2-13-2-17Z"/><path d="m18 29 9-2 2 10-3 8-7-2-3-8 2-6ZM37 29l9-2 2 10-3 8-7-2-3-8 2-6Z" class="alvo"/><path d="m17 55 10-2M36 55l10-2"/></svg>`
 };
 let gruposExerciciosHistoricos = JSON.parse(localStorage.getItem("gruposExerciciosHistoricos")) || {};
 let grupoTreinoSelecionado = "";
@@ -730,23 +777,375 @@ function salvarGruposExerciciosHistoricos() {
   localStorage.setItem("gruposExerciciosHistoricos", JSON.stringify(gruposExerciciosHistoricos));
 }
 
+function normalizarNomeTreino(valor) {
+  return String(valor || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function gerarIdExercicioTreino() {
+  let id;
+  do {
+    id = window.crypto && typeof window.crypto.randomUUID === "function"
+      ? "ex-" + window.crypto.randomUUID()
+      : "ex-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + "-" + Math.random().toString(36).slice(2);
+  } while (bibliotecaExercicios.some(exercicio => exercicio.id === id));
+  return id;
+}
+
+function buscarExercicioBiblioteca(nome) {
+  let normalizado = normalizarNomeTreino(nome);
+  return bibliotecaExercicios.find(exercicio => normalizarNomeTreino(exercicio.nome) === normalizado) || null;
+}
+
+function resolverGrupoTreino(nomeGrupo) {
+  let normalizado = normalizarNomeTreino(nomeGrupo);
+  if (normalizado === "ombro") normalizado = "ombros";
+  if (!normalizado || normalizado === "sem grupo" || normalizado === "perna") return null;
+  let grupo = gruposTreinoCatalogo.find(item => normalizarNomeTreino(item.nome) === normalizado || item.id === normalizado);
+  return grupo || null;
+}
+
+function obterGrupoMuscularPorId(id) {
+  let grupo = gruposTreinoCatalogo.find(item => item.id === id);
+  return grupo ? grupo.nome : grupoSemClassificacao;
+}
+
+function criarOuAtualizarExercicioBiblioteca(nome, grupoNome, opcoes = {}) {
+  let exercicio = buscarExercicioBiblioteca(nome);
+  let grupo = resolverGrupoTreino(grupoNome);
+  if (!exercicio) {
+    exercicio = {
+      id: gerarIdExercicioTreino(),
+      nome: nome,
+      grupoMuscular: grupo ? grupo.nome : null,
+      grupoMuscularId: grupo ? grupo.id : null,
+      ativo: opcoes.ativo !== undefined ? opcoes.ativo : true,
+      classificacaoPendente: !grupo
+    };
+    if (grupoNome && !grupo) exercicio.grupoMuscularOriginal = grupoNome;
+    bibliotecaExercicios.push(exercicio);
+  } else {
+    if (opcoes.atualizarGrupo !== false) {
+      exercicio.grupoMuscular = grupo ? grupo.nome : null;
+      exercicio.grupoMuscularId = grupo ? grupo.id : null;
+      exercicio.classificacaoPendente = !grupo;
+      if (grupoNome && !grupo && grupoNome !== grupoSemClassificacao && !exercicio.grupoMuscularOriginal) exercicio.grupoMuscularOriginal = grupoNome;
+    }
+    if (opcoes.ativo !== undefined) exercicio.ativo = opcoes.ativo;
+  }
+  return exercicio;
+}
+
+function mesclarCatalogoGruposTreino() {
+  let catalogo = gruposMuscularesPadrao.map(grupo => ({ ...grupo }));
+  gruposTreinoCatalogo.forEach(grupoSalvo => {
+    if (!grupoSalvo || !grupoSalvo.id || !grupoSalvo.nome) return;
+    let existente = catalogo.find(grupo => grupo.id === grupoSalvo.id || normalizarNomeTreino(grupo.nome) === normalizarNomeTreino(grupoSalvo.nome));
+    if (!existente) catalogo.push({ ...grupoSalvo, ordem: Number(grupoSalvo.ordem) || catalogo.length + 1, ativo: grupoSalvo.ativo !== false });
+  });
+  gruposTreinoCatalogo = catalogo.sort((a, b) => a.ordem - b.ordem);
+  gruposMusculares = gruposTreinoCatalogo.filter(grupo => grupo.ativo !== false).map(grupo => grupo.nome);
+}
+
+function calcularChecksumBackupTreino(valor) {
+  let hash = 2166136261;
+  for (let indice = 0; indice < valor.length; indice++) {
+    hash ^= valor.charCodeAt(indice);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function validarArrayJsonBackup(raw, campo) {
+  if (raw === null) return true;
+  try {
+    let valor = JSON.parse(raw);
+    return valor === null || (Array.isArray(valor) && valor.every(item => item && typeof item === "object" && !Array.isArray(item)));
+  } catch (erro) {
+    return false;
+  }
+}
+
+function validarBackupTreino(backup) {
+  if (!backup || backup.versao !== 1 || !backup.valoresOriginais || typeof backup.valoresOriginais !== "object") return false;
+  let valores = backup.valoresOriginais;
+  let chaves = ["metasTreino", "historicoTreino", "gruposExerciciosHistoricos", "gruposMuscularesTreino", "bibliotecaExercicios", "treinoSchemaVersion"];
+  if (!chaves.every(chave => Object.prototype.hasOwnProperty.call(valores, chave) && (valores[chave] === null || typeof valores[chave] === "string"))) return false;
+  if (!validarArrayJsonBackup(valores.metasTreino, "metasTreino") || !validarArrayJsonBackup(valores.historicoTreino, "historicoTreino") || !validarArrayJsonBackup(valores.gruposMuscularesTreino, "gruposMuscularesTreino") || !validarArrayJsonBackup(valores.bibliotecaExercicios, "bibliotecaExercicios")) return false;
+  if (valores.gruposExerciciosHistoricos !== null) {
+    try {
+      let mapa = JSON.parse(valores.gruposExerciciosHistoricos);
+      if (mapa !== null && (typeof mapa !== "object" || Array.isArray(mapa))) return false;
+    } catch (erro) { return false; }
+  }
+  if (valores.treinoSchemaVersion !== null && !/^\d+$/.test(valores.treinoSchemaVersion)) return false;
+  if (backup.checksum && backup.checksum !== calcularChecksumBackupTreino(JSON.stringify(valores))) return false;
+  return true;
+}
+
+function obterBackupTreinoValidado() {
+  let raw = localStorage.getItem(chaveBackupTreino);
+  if (!raw) return null;
+  try {
+    let backup = JSON.parse(raw);
+    return validarBackupTreino(backup) ? { backup: backup, raw: raw } : null;
+  } catch (erro) { return null; }
+}
+
+function mostrarAvisoIntegridadeTreino() {
+  let telas = ["treino", "treinoIndividual", "meusTreinos", "treinoGrupo", "metas", "evolucaoTreino"];
+  telas.forEach(idTela => {
+    let tela = document.getElementById(idTela);
+    if (!tela || document.getElementById("avisoIntegridadeTreino_" + idTela)) return;
+    let aviso = document.createElement("div");
+    aviso.id = "avisoIntegridadeTreino_" + idTela;
+    aviso.className = "card";
+    aviso.setAttribute("role", "alert");
+    let texto = document.createElement("p");
+    texto.innerText = mensagemBloqueioTreino || "O módulo Treino está indisponível por um problema de integridade dos dados. É necessária uma recuperação pelo backup.";
+    aviso.appendChild(texto);
+    let botao = document.createElement("button");
+    botao.type = "button";
+    botao.innerText = "Restaurar backup do Treino";
+    botao.onclick = restaurarBackupTreino;
+    aviso.appendChild(botao);
+    tela.insertBefore(aviso, tela.firstChild);
+  });
+}
+
+function bloquearModuloTreino(mensagem) {
+  treinoDisponivel = false;
+  mensagemBloqueioTreino = mensagem || "O módulo Treino está indisponível por um problema de integridade dos dados. É necessária uma recuperação pelo backup.";
+  ["gruposMusculares", "listaMetas", "listaExerciciosHistoricos", "detalhesTreino"].forEach(id => {
+    let elemento = document.getElementById(id);
+    if (elemento) elemento.innerHTML = "";
+  });
+  ["historicoTreino", "resumoTreino"].forEach(id => {
+    let elemento = document.getElementById(id);
+    if (elemento) elemento.innerHTML = "";
+  });
+  ["formularioRegistroTreino", "formularioNovoExercicioTreino"].forEach(id => {
+    let formulario = document.getElementById(id);
+    if (formulario && formulario.querySelectorAll) {
+      formulario.querySelectorAll("input, select, button").forEach(controle => { controle.disabled = true; });
+    }
+  });
+  mostrarAvisoIntegridadeTreino();
+}
+
+function treinoEstaDisponivel() {
+  if (treinoDisponivel) return true;
+  mostrarAvisoIntegridadeTreino();
+  return false;
+}
+
+function restaurarValorStorage(chave, valor) {
+  if (valor === null) localStorage.removeItem(chave);
+  else localStorage.setItem(chave, valor);
+  return localStorage.getItem(chave) === valor;
+}
+
+function contarItensStorageSeguro(chave) {
+  let bruto = localStorage.getItem(chave);
+  if (bruto === null) return 0;
+  try {
+    let valor = JSON.parse(bruto);
+    return Array.isArray(valor) ? valor.length : "não disponível";
+  } catch (erro) {
+    return "não disponível";
+  }
+}
+
+function gravarStorageVerificado(chave, valor) {
+  localStorage.setItem(chave, valor);
+  if (localStorage.getItem(chave) !== valor) throw new Error("A gravação de " + chave + " não pôde ser verificada.");
+}
+
+function restaurarBackupTreino() {
+  let registroBackup = obterBackupTreinoValidado();
+  if (!registroBackup) {
+    bloquearModuloTreino("O backup do Treino não existe ou está inválido. O módulo permanece bloqueado; os dados atuais não foram alterados.");
+    alert("Não foi possível restaurar: o backup está ausente ou inválido. Nenhum dado atual foi substituído.");
+    return false;
+  }
+
+  let valores = registroBackup.backup.valoresOriginais;
+  let dadosBackupHistorico = valores.historicoTreino === null ? [] : (JSON.parse(valores.historicoTreino) || []);
+  let dadosBackupBiblioteca = valores.bibliotecaExercicios === null ? [] : (JSON.parse(valores.bibliotecaExercicios) || []);
+  let dadosAtuaisHistorico = contarItensStorageSeguro("historicoTreino");
+  let dadosAtuaisBiblioteca = contarItensStorageSeguro("bibliotecaExercicios");
+  let dataBackup = registroBackup.backup.criadoEm || "data não informada";
+  let confirmacao = "A restauração substituirá as estruturas atuais por seus valores originais: metas, histórico, grupos históricos, catálogo, biblioteca e versão do esquema. " +
+    "Todos os exercícios da biblioteca, treinos, metas ou classificações criados ou alterados depois do backup de " + dataBackup + " serão perdidos. " +
+    "Treinos atuais: " + dadosAtuaisHistorico + "; treinos no backup: " + dadosBackupHistorico.length +
+    ". Exercícios atuais: " + dadosAtuaisBiblioteca + "; exercícios no backup: " + dadosBackupBiblioteca.length +
+    ". O backup será mantido. Deseja continuar?";
+  if (!confirm(confirmacao)) return false;
+
+  let chaves = ["metasTreino", "historicoTreino", "gruposExerciciosHistoricos", "gruposMuscularesTreino", "bibliotecaExercicios", "treinoSchemaVersion"];
+  let valoresAtuais = {};
+  chaves.forEach(chave => { valoresAtuais[chave] = localStorage.getItem(chave); });
+
+  try {
+    chaves.forEach(chave => {
+      if (!restaurarValorStorage(chave, valores[chave])) throw new Error("Falha ao restaurar " + chave);
+    });
+  } catch (erro) {
+    let rollbackOk = true;
+    chaves.forEach(chave => {
+      try {
+        if (!restaurarValorStorage(chave, valoresAtuais[chave])) rollbackOk = false;
+      } catch (erroRollback) { rollbackOk = false; }
+    });
+    bloquearModuloTreino(rollbackOk
+      ? "A restauração não foi concluída. Os dados que estavam no navegador foram mantidos; o módulo Treino continua bloqueado. O backup original foi preservado."
+      : "A restauração e o rollback falharam. O módulo Treino está bloqueado; o backup original foi preservado para recuperação manual.");
+    alert(mensagemBloqueioTreino);
+    return false;
+  }
+
+  treinoDisponivel = false;
+  mensagemBloqueioTreino = "Os dados originais foram restaurados. Recarregue o aplicativo para reiniciar a migração com as estruturas recuperadas.";
+  mostrarAvisoIntegridadeTreino();
+  alert(mensagemBloqueioTreino);
+  if (window.location && typeof window.location.reload === "function") window.location.reload();
+  return true;
+}
+
+function migrarEstruturaDadosTreino() {
+  if (versaoEsquemaTreino >= versaoEsquemaTreinoAtual) {
+    if (obterBackupTreinoValidado()) return true;
+    bloquearModuloTreino("A estrutura do Treino está migrada, mas o backup de segurança está ausente ou inválido. O módulo foi bloqueado para evitar alterações sem recuperação disponível.");
+    return false;
+  }
+
+  try {
+    if (localStorage.getItem(chaveBackupTreino) === null) {
+      let valoresOriginais = {
+        metasTreino: localStorage.getItem("metasTreino"),
+        historicoTreino: localStorage.getItem("historicoTreino"),
+        gruposExerciciosHistoricos: localStorage.getItem("gruposExerciciosHistoricos"),
+        gruposMuscularesTreino: localStorage.getItem("gruposMuscularesTreino"),
+        bibliotecaExercicios: localStorage.getItem("bibliotecaExercicios"),
+        treinoSchemaVersion: localStorage.getItem("treinoSchemaVersion")
+      };
+      let backup = {
+        versao: 1,
+        criadoEm: new Date().toISOString(),
+        valoresOriginais: valoresOriginais,
+        checksum: calcularChecksumBackupTreino(JSON.stringify(valoresOriginais))
+      };
+      // O backup é gravado e validado antes de qualquer estrutura ser migrada.
+      let backupSerializado = JSON.stringify(backup);
+      localStorage.setItem(chaveBackupTreino, backupSerializado);
+      if (localStorage.getItem(chaveBackupTreino) !== backupSerializado || !validarBackupTreino(JSON.parse(backupSerializado))) {
+        throw new Error("Não foi possível validar a cópia de segurança do Treino.");
+      }
+    }
+
+    if (!obterBackupTreinoValidado()) throw new Error("O backup existente está ausente ou inválido.");
+
+    mesclarCatalogoGruposTreino();
+
+    let nomes = [];
+    metasTreino.forEach(meta => { if (meta.exercicio && !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(meta.exercicio))) nomes.push(meta.exercicio); });
+    historicoTreino.forEach(registro => { if (registro.exercicio && !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(registro.exercicio))) nomes.push(registro.exercicio); });
+    Object.keys(gruposExerciciosHistoricos).forEach(nome => { if (!nomes.some(outro => normalizarNomeTreino(outro) === normalizarNomeTreino(nome))) nomes.push(nome); });
+
+    bibliotecaExercicios.forEach(exercicio => {
+      if (!exercicio.id) exercicio.id = gerarIdExercicioTreino();
+      if (exercicio.ativo === undefined) exercicio.ativo = true;
+      if (exercicio.grupoMuscularId === undefined) {
+        let grupoSalvo = gruposExerciciosHistoricos[exercicio.nome] || exercicio.grupoMuscular;
+        let grupo = resolverGrupoTreino(grupoSalvo);
+        exercicio.grupoMuscular = grupo ? grupo.nome : null;
+        exercicio.grupoMuscularId = grupo ? grupo.id : null;
+        exercicio.classificacaoPendente = !grupo;
+        if (grupoSalvo && !grupo && grupoSalvo !== grupoSemClassificacao && !exercicio.grupoMuscularOriginal) exercicio.grupoMuscularOriginal = grupoSalvo;
+      }
+    });
+
+    metasTreino.forEach(meta => {
+      let exercicio = criarOuAtualizarExercicioBiblioteca(meta.exercicio, meta.grupoMuscular || gruposExerciciosHistoricos[meta.exercicio], { atualizarGrupo: false });
+      let grupo = resolverGrupoTreino(meta.grupoMuscular || gruposExerciciosHistoricos[meta.exercicio]);
+      if (exercicio.grupoMuscularId === undefined || (!exercicio.grupoMuscularId && grupo)) {
+        exercicio.grupoMuscular = grupo ? grupo.nome : null;
+        exercicio.grupoMuscularId = grupo ? grupo.id : null;
+        exercicio.classificacaoPendente = !grupo;
+      }
+      if (meta.grupoMuscular && !resolverGrupoTreino(meta.grupoMuscular) && meta.grupoMuscular !== grupoSemClassificacao && !meta.grupoMuscularOriginal) meta.grupoMuscularOriginal = meta.grupoMuscular;
+      meta.exercicioId = exercicio.id;
+      meta.grupoMuscularId = exercicio.grupoMuscularId;
+      meta.classificacaoPendente = !exercicio.grupoMuscularId;
+      meta.grupoMuscular = exercicio.grupoMuscularId ? obterGrupoMuscularPorId(exercicio.grupoMuscularId) : grupoSemClassificacao;
+    });
+
+    nomes.forEach(nome => {
+      if (!nome || buscarExercicioBiblioteca(nome)) return;
+      let grupoSalvo = Object.entries(gruposExerciciosHistoricos).find(([nomeSalvo]) => normalizarNomeTreino(nomeSalvo) === normalizarNomeTreino(nome));
+      criarOuAtualizarExercicioBiblioteca(nome, grupoSalvo ? grupoSalvo[1] : null, { atualizarGrupo: false });
+    });
+
+    gruposTreinoCatalogo.forEach(grupo => {
+      if (!grupo.id || !grupo.nome) throw new Error("Catálogo de grupos musculares inválido.");
+    });
+
+    bibliotecaExercicios.forEach(exercicio => {
+      let meta = metasTreino.find(item => normalizarNomeTreino(item.exercicio) === normalizarNomeTreino(exercicio.nome));
+      if (meta) {
+        meta.exercicioId = exercicio.id;
+        meta.grupoMuscularId = exercicio.grupoMuscularId;
+        meta.classificacaoPendente = !exercicio.grupoMuscularId;
+        meta.grupoMuscular = exercicio.grupoMuscularId ? obterGrupoMuscularPorId(exercicio.grupoMuscularId) : grupoSemClassificacao;
+      }
+    });
+
+    Object.keys(gruposExerciciosHistoricos).forEach(nome => {
+      let exercicio = buscarExercicioBiblioteca(nome);
+      if (exercicio) gruposExerciciosHistoricos[nome] = exercicio.grupoMuscularId ? obterGrupoMuscularPorId(exercicio.grupoMuscularId) : grupoSemClassificacao;
+    });
+
+    gravarStorageVerificado("gruposMuscularesTreino", JSON.stringify(gruposTreinoCatalogo));
+    gravarStorageVerificado("bibliotecaExercicios", JSON.stringify(bibliotecaExercicios));
+    gravarStorageVerificado("metasTreino", JSON.stringify(metasTreino));
+    gravarStorageVerificado("gruposExerciciosHistoricos", JSON.stringify(gruposExerciciosHistoricos));
+    if (!obterBackupTreinoValidado()) throw new Error("O backup deixou de passar na validação antes da conclusão.");
+    gravarStorageVerificado("treinoSchemaVersion", String(versaoEsquemaTreinoAtual));
+    versaoEsquemaTreino = versaoEsquemaTreinoAtual;
+    return true;
+  } catch (erro) {
+    console.error("Migração do módulo Treino não concluída. A cópia original foi preservada.", erro);
+    let mensagem = obterBackupTreinoValidado()
+      ? "Ocorreu um problema de integridade nos dados de Treino durante a migração. O módulo foi bloqueado; use a recuperação pelo backup."
+      : "Ocorreu um problema de integridade nos dados de Treino e o backup está ausente ou inválido. O módulo foi bloqueado; os demais módulos continuam disponíveis.";
+    bloquearModuloTreino(mensagem);
+    alert(mensagem);
+    return false;
+  }
+}
+
 function obterGrupoExercicio(nome) {
+  let exercicio = buscarExercicioBiblioteca(nome);
+  if (exercicio) return exercicio.grupoMuscularId ? obterGrupoMuscularPorId(exercicio.grupoMuscularId) : grupoSemClassificacao;
   let meta = metasTreino.find(item => item.exercicio.toLowerCase() === nome.toLowerCase());
   let entradaHistorica = Object.entries(gruposExerciciosHistoricos).find(([nomeSalvo]) => nomeSalvo.toLowerCase() === nome.toLowerCase());
   return (meta && meta.grupoMuscular) || (entradaHistorica && entradaHistorica[1]) || grupoSemClassificacao;
 }
 
+function obterGrupoIdExercicio(nome) {
+  let exercicio = buscarExercicioBiblioteca(nome);
+  if (exercicio) return exercicio.grupoMuscularId || null;
+  let grupo = resolverGrupoTreino(obterGrupoExercicio(nome));
+  return grupo ? grupo.id : null;
+}
+
+function exercicioPertenceAoGrupoSelecionado(nome) {
+  if (!grupoTreinoSelecionado) return true;
+  if (grupoTreinoSelecionado === grupoSemClassificacaoId) return !obterGrupoIdExercicio(nome);
+  return obterGrupoIdExercicio(nome) === grupoTreinoSelecionado;
+}
+
 function inicializarGruposTreino() {
-  metasTreino.forEach(meta => {
-    if (!meta.grupoMuscular) meta.grupoMuscular = grupoSemClassificacao;
-  });
-  historicoTreino.forEach(registro => {
-    if (!metasTreino.some(meta => meta.exercicio.toLowerCase() === registro.exercicio.toLowerCase()) && !gruposExerciciosHistoricos[registro.exercicio]) {
-      gruposExerciciosHistoricos[registro.exercicio] = grupoSemClassificacao;
-    }
-  });
-  localStorage.setItem("metasTreino", JSON.stringify(metasTreino));
-  salvarGruposExerciciosHistoricos();
+  if (!treinoEstaDisponivel()) return;
   let select = document.getElementById("grupoMuscularMeta");
   if (select) {
     select.innerHTML = "";
@@ -757,30 +1156,61 @@ function inicializarGruposTreino() {
 }
 
 function mostrarGruposMusculares() {
+  if (!treinoEstaDisponivel()) return;
   let menu = document.getElementById("gruposMusculares");
   if (!menu) return;
   menu.innerHTML = "";
-  let grupos = gruposMusculares.slice();
-  let nomes = [...new Set([...metasTreino.map(m => m.exercicio), ...historicoTreino.map(r => r.exercicio)])];
-  if (nomes.some(nome => obterGrupoExercicio(nome) === grupoSemClassificacao)) grupos.push(grupoSemClassificacao);
+  let grupos = gruposTreinoCatalogo.filter(grupo => grupo.ativo !== false);
+  let nomes = [...new Set([...bibliotecaExercicios.map(e => e.nome), ...metasTreino.map(m => m.exercicio), ...historicoTreino.map(r => r.exercicio)])];
+  if (nomes.some(nome => !obterGrupoIdExercicio(nome))) grupos.push({ id: grupoSemClassificacaoId, nome: grupoSemClassificacao, ativo: true });
   grupos.forEach(grupo => {
     let botao = document.createElement("button");
     botao.className = "menu-card grupo-muscular-card";
-    botao.innerHTML = `${iconesGruposMusculares[grupo] || `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="21"/><path d="M23 34c2-7 5-10 9-10s7 3 9 10M25 42h14"/></svg>`}<strong>${grupo}</strong>`;
+    botao.setAttribute("aria-label", grupo.nome);
+    botao.innerHTML = `${iconesGruposMusculares[grupo.nome] || `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="21"/><path d="M23 34c2-7 5-10 9-10s7 3 9 10M25 42h14"/></svg>`}<strong>${grupo.nome}</strong>`;
     botao.onclick = () => abrirGrupoTreino(grupo);
     menu.appendChild(botao);
   });
 }
 
-function abrirGrupoTreino(grupo) {
-  grupoTreinoSelecionado = grupo;
-  document.getElementById("tituloGrupoTreino").innerText = `🏋️ ${grupo}`;
+function temRascunhoTreino() {
+  return ["cargaTreino", "serie1", "serie2", "serie3", "novoExercicioTreino"]
+    .some(id => {
+      let campo = document.getElementById(id);
+      return campo && String(campo.value || "").trim() !== "";
+    }) || Boolean(document.getElementById("exercicio") && document.getElementById("exercicio").value);
+}
+
+function limparRascunhoTreino() {
+  ["exercicio", "cargaTreino", "serie1", "serie2", "serie3", "novoExercicioTreino"]
+    .forEach(id => { let campo = document.getElementById(id); if (campo) campo.value = ""; });
+}
+
+function abrirGrupoTreino(grupoSelecionado, nomeGrupo) {
+  if (!treinoEstaDisponivel()) return;
+  let grupo = typeof grupoSelecionado === "object"
+    ? grupoSelecionado
+    : gruposTreinoCatalogo.find(item => item.id === grupoSelecionado || item.nome === grupoSelecionado);
+  if (!grupo && (grupoSelecionado === grupoSemClassificacao || grupoSelecionado === grupoSemClassificacaoId)) {
+    grupo = { id: grupoSemClassificacaoId, nome: grupoSemClassificacao };
+  }
+  if (!grupo) return;
+  if (grupoTreinoSelecionado && grupoTreinoSelecionado !== grupo.id && temRascunhoTreino()) {
+    if (!confirm("Há dados preenchidos no registro atual. Deseja descartá-los e trocar de grupo muscular?")) {
+      mostrarTela("treinoGrupo");
+      return;
+    }
+    limparRascunhoTreino();
+  }
+  grupoTreinoSelecionado = grupo.id;
+  document.getElementById("tituloGrupoTreino").innerText = `🏋️ ${nomeGrupo || grupo.nome}`;
   atualizarListaExercicios();
   mostrarHistoricoTreino();
   mostrarTela("treinoGrupo");
 }
 
 function mostrarExerciciosHistoricosSemMeta() {
+  if (!treinoEstaDisponivel()) return;
   let lista = document.getElementById("listaExerciciosHistoricos");
   if (!lista) return;
   let somenteHistorico = [...new Set(historicoTreino.map(r => r.exercicio))]
@@ -794,7 +1224,15 @@ function mostrarExerciciosHistoricosSemMeta() {
     let select = document.createElement("select");
     [...gruposMusculares, grupoSemClassificacao].forEach(grupo => select.add(new Option(grupo, grupo)));
     select.value = gruposExerciciosHistoricos[nome] || grupoSemClassificacao;
-    select.onchange = () => { gruposExerciciosHistoricos[nome] = select.value; salvarGruposExerciciosHistoricos(); mostrarGruposMusculares(); atualizarListaExercicios(); };
+    select.onchange = () => {
+      gruposExerciciosHistoricos[nome] = select.value;
+      criarOuAtualizarExercicioBiblioteca(nome, select.value);
+      localStorage.setItem("bibliotecaExercicios", JSON.stringify(bibliotecaExercicios));
+      salvarGruposExerciciosHistoricos();
+      mostrarGruposMusculares();
+      atualizarListaExercicios();
+      mostrarHistoricoTreino();
+    };
     linha.append(titulo, select); lista.appendChild(linha);
   });
 }
@@ -804,7 +1242,159 @@ function mostrarExerciciosHistoricosSemMeta() {
 // SALVAR META
 // ==========================================
 
+function validarMetasEBiblioteca(metas, biblioteca) {
+  if (!Array.isArray(metas) || !Array.isArray(biblioteca)) return false;
+  let ids = new Set();
+  let nomes = new Set();
+  for (let exercicio of biblioteca) {
+    if (!exercicio || typeof exercicio.id !== "string" || !exercicio.id || typeof exercicio.nome !== "string" || !exercicio.nome.trim() || typeof exercicio.ativo !== "boolean") return false;
+    let nomeNormalizado = normalizarNomeTreino(exercicio.nome);
+    if (ids.has(exercicio.id) || nomes.has(nomeNormalizado)) return false;
+    ids.add(exercicio.id);
+    nomes.add(nomeNormalizado);
+  }
+  for (let meta of metas) {
+    if (!meta || typeof meta.exercicio !== "string" || !meta.exercicioId) return false;
+    let exercicio = biblioteca.find(item => item.id === meta.exercicioId);
+    if (!exercicio || normalizarNomeTreino(exercicio.nome) !== normalizarNomeTreino(meta.exercicio)) return false;
+  }
+  return true;
+}
+
+function gravarMetasEBibliotecaComRollback(metasNovas, bibliotecaNova) {
+  if (!validarMetasEBiblioteca(metasNovas, bibliotecaNova)) {
+    bloquearModuloTreino("A meta não foi salva porque a relação entre metas e biblioteca falhou na validação. O módulo Treino foi bloqueado para proteger os dados.");
+    alert(mensagemBloqueioTreino);
+    return false;
+  }
+
+  let anteriores = {
+    metasTreino: localStorage.getItem("metasTreino"),
+    bibliotecaExercicios: localStorage.getItem("bibliotecaExercicios")
+  };
+  let novos = {
+    bibliotecaExercicios: JSON.stringify(bibliotecaNova),
+    metasTreino: JSON.stringify(metasNovas)
+  };
+
+  try {
+    gravarStorageVerificado("bibliotecaExercicios", novos.bibliotecaExercicios);
+    gravarStorageVerificado("metasTreino", novos.metasTreino);
+    return true;
+  } catch (erro) {
+    let rollbackOk = true;
+    ["metasTreino", "bibliotecaExercicios"].forEach(chave => {
+      try {
+        if (!restaurarValorStorage(chave, anteriores[chave])) rollbackOk = false;
+      } catch (erroRollback) {
+        if (localStorage.getItem(chave) !== anteriores[chave]) rollbackOk = false;
+      }
+    });
+
+    if (!rollbackOk) {
+      bloquearModuloTreino("Uma gravação falhou e o rollback não conseguiu restaurar os valores anteriores. O módulo Treino foi bloqueado; use o backup original. Alterações feitas depois do backup poderão ser perdidas na recuperação.");
+      alert(mensagemBloqueioTreino);
+    } else {
+      alert("A meta não foi salva porque uma gravação falhou. Os valores anteriores das metas e da biblioteca foram restaurados; tente novamente.");
+    }
+    console.error("Falha ao gravar metas/biblioteca; rollback " + (rollbackOk ? "concluído." : "incompleto."), erro);
+    return false;
+  }
+}
+
+function gravarBibliotecaComRollback(bibliotecaNova) {
+  if (!validarMetasEBiblioteca(metasTreino, bibliotecaNova)) {
+    bloquearModuloTreino("O exercício não foi salvo porque a biblioteca não passou na validação de integridade. O módulo Treino foi bloqueado para proteger os dados.");
+    alert(mensagemBloqueioTreino);
+    return false;
+  }
+
+  let valorAnterior = localStorage.getItem("bibliotecaExercicios");
+  let valorNovo = JSON.stringify(bibliotecaNova);
+  try {
+    gravarStorageVerificado("bibliotecaExercicios", valorNovo);
+    return true;
+  } catch (erro) {
+    let rollbackOk = false;
+    try {
+      rollbackOk = restaurarValorStorage("bibliotecaExercicios", valorAnterior);
+    } catch (erroRollback) {
+      rollbackOk = localStorage.getItem("bibliotecaExercicios") === valorAnterior;
+    }
+
+    if (!rollbackOk) {
+      bloquearModuloTreino("A gravação do exercício falhou e o rollback não conseguiu restaurar a biblioteca. O Treino foi bloqueado; o backup original foi preservado para recuperação.");
+      alert(mensagemBloqueioTreino);
+    } else {
+      alert("O exercício não foi salvo porque a biblioteca não pôde ser gravada. O valor anterior foi restaurado; tente novamente.");
+    }
+    console.error("Falha ao gravar biblioteca de exercícios; rollback " + (rollbackOk ? "concluído." : "incompleto."), erro);
+    return false;
+  }
+}
+
+function adicionarExercicioBiblioteca() {
+  if (!treinoEstaDisponivel()) return;
+
+  let campoNome = document.getElementById("novoExercicioTreino");
+  let nome = campoNome ? campoNome.value.trim() : "";
+  if (!nome) {
+    alert("Digite o nome do exercício.");
+    return;
+  }
+
+  let grupo = gruposTreinoCatalogo.find(item => item.id === grupoTreinoSelecionado && item.ativo !== false);
+  if (!grupo) {
+    alert("Selecione um grupo muscular válido antes de adicionar o exercício.");
+    return;
+  }
+
+  let bibliotecaNova = JSON.parse(JSON.stringify(bibliotecaExercicios));
+  let existente = bibliotecaNova.find(item => normalizarNomeTreino(item.nome) === normalizarNomeTreino(nome));
+  if (existente && !existente.grupoMuscularId) {
+    alert("Esse exercício já existe e está aguardando classificação. Classifique-o na tela Metas para manter a meta e o histórico vinculados; ele não foi duplicado.");
+    return;
+  }
+  if (existente && existente.grupoMuscularId && existente.grupoMuscularId !== grupo.id) {
+    alert("Esse exercício já está cadastrado no grupo " + obterGrupoMuscularPorId(existente.grupoMuscularId) + ". Ele não foi duplicado.");
+    return;
+  }
+
+  if (existente && existente.grupoMuscularId === grupo.id && existente.ativo !== false) {
+    let selectExistente = document.getElementById("exercicio");
+    atualizarListaExercicios();
+    if (selectExistente) selectExistente.value = existente.nome;
+    alert("Esse exercício já está cadastrado neste grupo.");
+    return;
+  }
+
+  if (!existente) {
+    existente = {
+      id: gerarIdExercicioTreino(),
+      nome: nome,
+      grupoMuscular: grupo.nome,
+      grupoMuscularId: grupo.id,
+      ativo: true,
+      classificacaoPendente: false
+    };
+    bibliotecaNova.push(existente);
+  } else {
+    existente.ativo = true;
+  }
+
+  if (!gravarBibliotecaComRollback(bibliotecaNova)) return;
+  bibliotecaExercicios = bibliotecaNova;
+  if (campoNome) campoNome.value = "";
+  mostrarGruposMusculares();
+  atualizarListaExercicios();
+  let select = document.getElementById("exercicio");
+  if (select) select.value = existente.nome;
+  alert("Exercício adicionado à biblioteca do grupo " + grupo.nome + ".");
+}
+
 function salvarMetaTreino() {
+
+  if (!treinoEstaDisponivel()) return;
 
   let exercicio =
     document
@@ -848,57 +1438,54 @@ function salvarMetaTreino() {
 
   if (!grupoMuscular) { alert("Selecione o grupo muscular!"); return; }
 
+  let grupoSelecionado = resolverGrupoTreino(grupoMuscular);
+  let metasNovas = JSON.parse(JSON.stringify(metasTreino));
+  let bibliotecaNova = JSON.parse(JSON.stringify(bibliotecaExercicios));
+  let exercicioBiblioteca = bibliotecaNova.find(item => normalizarNomeTreino(item.nome) === normalizarNomeTreino(exercicio));
 
-  let metaExistente =
-    metasTreino.find(
-      function(item) {
+  if (!exercicioBiblioteca) {
+    let novoId = gerarIdExercicioTreino();
+    while (bibliotecaNova.some(item => item.id === novoId)) novoId = gerarIdExercicioTreino();
+    exercicioBiblioteca = {
+      id: novoId,
+      nome: exercicio,
+      grupoMuscular: grupoSelecionado ? grupoSelecionado.nome : null,
+      grupoMuscularId: grupoSelecionado ? grupoSelecionado.id : null,
+      ativo: true,
+      classificacaoPendente: !grupoSelecionado
+    };
+    bibliotecaNova.push(exercicioBiblioteca);
+  } else {
+    exercicioBiblioteca.nome = exercicio;
+    exercicioBiblioteca.grupoMuscular = grupoSelecionado ? grupoSelecionado.nome : null;
+    exercicioBiblioteca.grupoMuscularId = grupoSelecionado ? grupoSelecionado.id : null;
+    exercicioBiblioteca.classificacaoPendente = !grupoSelecionado;
+  }
 
-        return (
-          item.exercicio.toLowerCase() ===
-          exercicio.toLowerCase()
-        );
-
-      }
-    );
-
-
+  let metaExistente = metasNovas.find(item => normalizarNomeTreino(item.exercicio) === normalizarNomeTreino(exercicio));
   if (metaExistente) {
-
-    metaExistente.exercicio =
-      exercicio;
-
-    metaExistente.tipo =
-      tipo;
-
-    metaExistente.meta =
-      Number(valor);
-    metaExistente.grupoMuscular = grupoMuscular;
-
-  }
-
-  else {
-
-    metasTreino.push({
-
-      exercicio:
-        exercicio,
-
-      tipo:
-        tipo,
-
-      meta:
-        Number(valor),
-      grupoMuscular: grupoMuscular
-
+    metaExistente.exercicio = exercicio;
+    metaExistente.tipo = tipo;
+    metaExistente.meta = Number(valor);
+    metaExistente.grupoMuscular = grupoSelecionado ? grupoSelecionado.nome : grupoSemClassificacao;
+    metaExistente.exercicioId = exercicioBiblioteca.id;
+    metaExistente.grupoMuscularId = grupoSelecionado ? grupoSelecionado.id : null;
+    metaExistente.classificacaoPendente = !grupoSelecionado;
+  } else {
+    metasNovas.push({
+      exercicio: exercicio,
+      tipo: tipo,
+      meta: Number(valor),
+      grupoMuscular: grupoSelecionado ? grupoSelecionado.nome : grupoSemClassificacao,
+      exercicioId: exercicioBiblioteca.id,
+      grupoMuscularId: grupoSelecionado ? grupoSelecionado.id : null,
+      classificacaoPendente: !grupoSelecionado
     });
-
   }
 
-
-  localStorage.setItem(
-    "metasTreino",
-    JSON.stringify(metasTreino)
-  );
+  if (!gravarMetasEBibliotecaComRollback(metasNovas, bibliotecaNova)) return;
+  metasTreino = metasNovas;
+  bibliotecaExercicios = bibliotecaNova;
 
 
   mostrarMetas();
@@ -934,6 +1521,8 @@ function salvarMetaTreino() {
 // ==========================================
 
 function mostrarMetas() {
+
+  if (!treinoEstaDisponivel()) return;
 
   let lista =
     document.getElementById(
@@ -1026,6 +1615,8 @@ function mostrarMetas() {
 
 function editarMeta(indice) {
 
+  if (!treinoEstaDisponivel()) return;
+
   let meta =
     metasTreino[indice];
 
@@ -1050,7 +1641,7 @@ function editarMeta(indice) {
   ).value =
     meta.meta;
 
-  document.getElementById("grupoMuscularMeta").value = meta.grupoMuscular || grupoSemClassificacao;
+  document.getElementById("grupoMuscularMeta").value = meta.grupoMuscularId ? obterGrupoMuscularPorId(meta.grupoMuscularId) : (meta.grupoMuscular || grupoSemClassificacao);
 
 
   window.metaEmEdicao =
@@ -1070,6 +1661,8 @@ function editarMeta(indice) {
 // ==========================================
 
 function excluirMeta(indice) {
+
+  if (!treinoEstaDisponivel()) return;
 
   let meta =
     metasTreino[indice];
@@ -1125,6 +1718,8 @@ function excluirMeta(indice) {
 
 function atualizarListaExercicios() {
 
+  if (!treinoEstaDisponivel()) return;
+
   let select =
     document.getElementById(
       "exercicio"
@@ -1134,7 +1729,14 @@ function atualizarListaExercicios() {
   if (!select) return;
 
 
+  let exercicioAnterior = select.value;
   let nomes = [];
+
+  bibliotecaExercicios.forEach(exercicio => {
+    if (exercicio.ativo !== false && exercicioPertenceAoGrupoSelecionado(exercicio.nome) && !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(exercicio.nome))) {
+      nomes.push(exercicio.nome);
+    }
+  });
 
 
   // Exercícios das metas
@@ -1142,7 +1744,7 @@ function atualizarListaExercicios() {
     function(meta) {
 
       if (
-        !nomes.some(nome => nome.toLowerCase() === meta.exercicio.toLowerCase()) && meta.grupoMuscular === grupoTreinoSelecionado
+        !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(meta.exercicio)) && exercicioPertenceAoGrupoSelecionado(meta.exercicio)
       ) {
 
         nomes.push(
@@ -1156,11 +1758,11 @@ function atualizarListaExercicios() {
 
 
   // Exercícios já registrados
-  historicoTreino.filter(registro => !grupoTreinoSelecionado || obterGrupoExercicio(registro.exercicio) === grupoTreinoSelecionado).forEach(
+  historicoTreino.filter(registro => exercicioPertenceAoGrupoSelecionado(registro.exercicio)).forEach(
     function(registro) {
 
       if (
-        !nomes.some(nome => nome.toLowerCase() === registro.exercicio.toLowerCase()) && obterGrupoExercicio(registro.exercicio) === grupoTreinoSelecionado
+        !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(registro.exercicio)) && exercicioPertenceAoGrupoSelecionado(registro.exercicio)
       ) {
 
         nomes.push(
@@ -1175,23 +1777,12 @@ function atualizarListaExercicios() {
 
   select.innerHTML = "";
 
+  let opcaoInicial = document.createElement("option");
+  opcaoInicial.textContent = nomes.length ? "Selecione um exercício" : "Nenhum exercício neste grupo";
+  opcaoInicial.value = "";
+  select.appendChild(opcaoInicial);
 
-  if (nomes.length === 0) {
-
-    let option =
-      document.createElement(
-        "option"
-      );
-
-    option.textContent =
-      "Nenhum exercício neste grupo";
-
-    option.value = "";
-
-    select.appendChild(option);
-
-    return;
-  }
+  if (nomes.length === 0) return;
 
 
   nomes.forEach(
@@ -1217,6 +1808,10 @@ function atualizarListaExercicios() {
 
     }
   );
+
+  if (nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(exercicioAnterior))) {
+    select.value = exercicioAnterior;
+  }
 
 }
 
@@ -1723,6 +2318,12 @@ function criarGraficoPeso() {
 // ==========================================
 
 function atualizarResumoTreinos() {
+
+  if (!treinoEstaDisponivel()) {
+    let resumoBloqueado = document.getElementById("resumoTreino");
+    if (resumoBloqueado) resumoBloqueado.innerText = mensagemBloqueioTreino;
+    return;
+  }
 
   let resumoTreino =
     document.getElementById(
@@ -2319,6 +2920,8 @@ function voltarInicio() {
 // ==========================================
 
 function mostrarDetalhesTreino(nomeExercicio) {
+
+  if (!treinoEstaDisponivel()) return;
 
   let registros =
     historicoTreino.filter(function(registro) {
@@ -4511,6 +5114,11 @@ document.addEventListener(
   "DOMContentLoaded",
   function() {
 
+    let migracaoTreinoConcluida = migrarEstruturaDadosTreino();
+    if (!migracaoTreinoConcluida) {
+      bloquearModuloTreino("A migração do Treino não foi concluída. O módulo está bloqueado por um problema de integridade; use a recuperação pelo backup.");
+    }
+
     atualizarSaudacaoUsuario();
 
     atualizarPesoAtual();
@@ -4523,9 +5131,9 @@ document.addEventListener(
 
     mostrarMetas();
 
-    atualizarListaExercicios();
-
     inicializarGruposTreino();
+
+    atualizarListaExercicios();
 
     atualizarEvolucao();
 mostrarHistoricoCardio();
