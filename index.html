@@ -61,6 +61,13 @@
   <!-- TREINO -->
   <div id="treino" class="tela">
     <h2>🏋️ Treino</h2>
+    <p>Escolha um grupo muscular:</p>
+    <div id="gruposMusculares" class="menu"></div>
+    <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
+  </div>
+
+  <div id="treinoGrupo" class="tela">
+    <h2 id="tituloGrupoTreino">🏋️ Treino</h2>
     <div class="card">
       <h3>Registrar treino</h3>
       <label>Exercício:</label><br><br>
@@ -76,6 +83,7 @@
       <h3>📊 Histórico de treinos</h3>
       <table id="historicoTreino"><tr><th>Data</th><th>Exercício</th><th>Carga</th><th>S1</th><th>S2</th><th>S3</th></tr></table>
     </div>
+    <button class="saude" onclick="mostrarTela('treino')">← Voltar para grupos</button>
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
   </div>
 
@@ -253,6 +261,8 @@
       <h3>➕ Nova meta</h3>
       <label>Exercício:</label>
       <input type="text" id="nomeExercicio" placeholder="Ex: Rosca direta"><br><br>
+      <label>Grupo muscular:</label>
+      <select id="grupoMuscularMeta" required></select><br><br>
       <label>Tipo de meta:</label>
       <select id="tipoMeta"><option value="repeticoes">Repetições</option><option value="peso">Peso (kg)</option></select><br><br>
       <label>Valor da meta:</label>
@@ -260,6 +270,7 @@
       <button onclick="salvarMetaTreino()">🎯 Salvar meta</button>
     </div>
     <div class="card"><h3>📊 Minhas metas</h3><div id="listaMetas">Nenhuma meta cadastrada.</div></div>
+    <div class="card"><h3>Exercícios do histórico sem meta</h3><p>Classifique exercícios antigos para que apareçam no grupo correto.</p><div id="listaExerciciosHistoricos"></div></div>
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
   </div>
 

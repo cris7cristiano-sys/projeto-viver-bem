@@ -127,6 +127,45 @@ button {
   transform: translateY(-2px);
 }
 
+.grupo-muscular-card {
+  min-height: 128px;
+  gap: 12px;
+  color: #26332d;
+}
+
+.grupo-muscular-card svg {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  fill: #f7f9f8;
+  stroke: #26332d;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.grupo-muscular-card svg .alvo {
+  fill: #8eaf98;
+}
+
+.grupo-muscular-card:focus-visible {
+  outline: 3px solid #8eaf98;
+  outline-offset: 3px;
+}
+
+.exercicio-sem-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.exercicio-sem-meta select {
+  margin-top: 0;
+}
+
 .saude {
   width: 100%;
   margin-top: 15px;

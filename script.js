@@ -388,7 +388,7 @@ function mostrarHistoricoTreino() {
   `;
 
 
-  historicoTreino.forEach(
+  historicoTreino.filter(registro => !grupoTreinoSelecionado || obterGrupoExercicio(registro.exercicio) === grupoTreinoSelecionado).forEach(
     function(registro) {
 
       let novaLinha =
@@ -713,6 +713,92 @@ let metasTreino =
     localStorage.getItem("metasTreino")
   ) || [];
 
+const gruposMusculares = ["Tríceps", "Bíceps", "Perna", "Abdômen", "Ombro", "Costas"];
+const grupoSemClassificacao = "Sem grupo";
+const iconesGruposMusculares = {
+  "Tríceps": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M25 8c4 2 6 6 6 11l-2 8 7 7-4 8-10-8-5-11 2-10c1-3 3-5 6-5Z"/><path d="m29 26 8-3 6 4 1 8-6 8-8-4 4-8-5-5Z" class="alvo"/><path d="m43 27 5-5 5 2-2 7-6 3M24 13l-3-5"/></svg>`,
+  "Bíceps": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 12c4 0 7 3 8 7l1 8 7 4 5 8-5 7-12-2-7-8 2-9-3-9c0-3 1-5 4-6Z"/><path d="m29 25 7-4 7 3 3 8-5 8-8 1-6-6 2-6-4-4Z" class="alvo"/><path d="m43 24 4-5 6 1 1 6-6 5M20 12l-4-5"/></svg>`,
+  "Perna": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m21 8 20 1 1 11-4 8-2 12 3 14-8 2-5-14-3-11-5-9 3-8Z"/><path d="m22 14 14 1-2 9-7 4-6-5 1-9ZM28 31l9-2-1 11-5 6-4-8Z" class="alvo"/><path d="m38 40 5 14M19 56l12-1M24 12l-3 8"/></svg>`,
+  "Abdômen": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m22 8-8 5 3 15 5 8-2 17 10 4 10-4-2-17 5-8 3-15-8-5-8 4-8-4Z"/><path d="m23 20 8-3 8 3-1 7-7 2-7-2-1-7ZM24 31l7-2 7 2-1 7-6 2-6-2-1-7ZM25 41l6-2 6 2v7l-6 3-6-3v-7Z" class="alvo"/><path d="M31 19v30M18 28l5 3M44 28l-5 3"/></svg>`,
+  "Ombro": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M23 12c2-4 5-6 9-6s7 2 9 6l6 3 7 10-5 9-7-4-2 10-8 6-8-6-2-10-7 4-5-9 7-10 6-3Z"/><path d="M19 18c3-4 7-5 11-2l2 8-5 7-9-3-3-5 4-5ZM45 18c-3-4-7-5-11-2l-2 8 5 7 9-3 3-5-4-5Z" class="alvo"/><path d="m18 37-2 16M46 37l2 16M32 17v29"/></svg>`,
+  "Costas": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="m23 9-8 5-5 12 7 8 5-4 2 10-4 11 12 5 12-5-4-11 2-10 5 4 7-8-5-12-8-5-9 5-9-5Z"/><path d="m18 18 8-4 6 4 6-4 8 4 3 8-7 8-6-3-4 5-4-5-6 3-7-8 3-8Z" class="alvo"/><path d="M32 18v31M25 23l7 5 7-5M24 39l8 4 8-4"/></svg>`
+};
+let gruposExerciciosHistoricos = JSON.parse(localStorage.getItem("gruposExerciciosHistoricos")) || {};
+let grupoTreinoSelecionado = "";
+
+function salvarGruposExerciciosHistoricos() {
+  localStorage.setItem("gruposExerciciosHistoricos", JSON.stringify(gruposExerciciosHistoricos));
+}
+
+function obterGrupoExercicio(nome) {
+  let meta = metasTreino.find(item => item.exercicio.toLowerCase() === nome.toLowerCase());
+  let entradaHistorica = Object.entries(gruposExerciciosHistoricos).find(([nomeSalvo]) => nomeSalvo.toLowerCase() === nome.toLowerCase());
+  return (meta && meta.grupoMuscular) || (entradaHistorica && entradaHistorica[1]) || grupoSemClassificacao;
+}
+
+function inicializarGruposTreino() {
+  metasTreino.forEach(meta => {
+    if (!meta.grupoMuscular) meta.grupoMuscular = grupoSemClassificacao;
+  });
+  historicoTreino.forEach(registro => {
+    if (!metasTreino.some(meta => meta.exercicio.toLowerCase() === registro.exercicio.toLowerCase()) && !gruposExerciciosHistoricos[registro.exercicio]) {
+      gruposExerciciosHistoricos[registro.exercicio] = grupoSemClassificacao;
+    }
+  });
+  localStorage.setItem("metasTreino", JSON.stringify(metasTreino));
+  salvarGruposExerciciosHistoricos();
+  let select = document.getElementById("grupoMuscularMeta");
+  if (select) {
+    select.innerHTML = "";
+    [...gruposMusculares, grupoSemClassificacao].forEach(grupo => select.add(new Option(grupo, grupo)));
+  }
+  mostrarGruposMusculares();
+  mostrarExerciciosHistoricosSemMeta();
+}
+
+function mostrarGruposMusculares() {
+  let menu = document.getElementById("gruposMusculares");
+  if (!menu) return;
+  menu.innerHTML = "";
+  let grupos = gruposMusculares.slice();
+  let nomes = [...new Set([...metasTreino.map(m => m.exercicio), ...historicoTreino.map(r => r.exercicio)])];
+  if (nomes.some(nome => obterGrupoExercicio(nome) === grupoSemClassificacao)) grupos.push(grupoSemClassificacao);
+  grupos.forEach(grupo => {
+    let botao = document.createElement("button");
+    botao.className = "menu-card grupo-muscular-card";
+    botao.innerHTML = `${iconesGruposMusculares[grupo] || `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="21"/><path d="M23 34c2-7 5-10 9-10s7 3 9 10M25 42h14"/></svg>`}<strong>${grupo}</strong>`;
+    botao.onclick = () => abrirGrupoTreino(grupo);
+    menu.appendChild(botao);
+  });
+}
+
+function abrirGrupoTreino(grupo) {
+  grupoTreinoSelecionado = grupo;
+  document.getElementById("tituloGrupoTreino").innerText = `🏋️ ${grupo}`;
+  atualizarListaExercicios();
+  mostrarHistoricoTreino();
+  mostrarTela("treinoGrupo");
+}
+
+function mostrarExerciciosHistoricosSemMeta() {
+  let lista = document.getElementById("listaExerciciosHistoricos");
+  if (!lista) return;
+  let somenteHistorico = [...new Set(historicoTreino.map(r => r.exercicio))]
+    .filter((nome, indice, nomes) => !metasTreino.some(m => m.exercicio.toLowerCase() === nome.toLowerCase()) && nomes.findIndex(outro => outro.toLowerCase() === nome.toLowerCase()) === indice);
+  lista.innerHTML = "";
+  if (!somenteHistorico.length) { lista.innerText = "Nenhum exercício sem meta."; return; }
+  somenteHistorico.forEach(nome => {
+    let linha = document.createElement("div");
+    linha.className = "exercicio-sem-meta";
+    let titulo = document.createElement("strong"); titulo.innerText = nome;
+    let select = document.createElement("select");
+    [...gruposMusculares, grupoSemClassificacao].forEach(grupo => select.add(new Option(grupo, grupo)));
+    select.value = gruposExerciciosHistoricos[nome] || grupoSemClassificacao;
+    select.onchange = () => { gruposExerciciosHistoricos[nome] = select.value; salvarGruposExerciciosHistoricos(); mostrarGruposMusculares(); atualizarListaExercicios(); };
+    linha.append(titulo, select); lista.appendChild(linha);
+  });
+}
+
 
 // ==========================================
 // SALVAR META
@@ -738,6 +824,8 @@ function salvarMetaTreino() {
       "valorMeta"
     ).value;
 
+  let grupoMuscular = document.getElementById("grupoMuscularMeta").value;
+
 
   if (exercicio === "") {
 
@@ -757,6 +845,8 @@ function salvarMetaTreino() {
 
     return;
   }
+
+  if (!grupoMuscular) { alert("Selecione o grupo muscular!"); return; }
 
 
   let metaExistente =
@@ -782,6 +872,7 @@ function salvarMetaTreino() {
 
     metaExistente.meta =
       Number(valor);
+    metaExistente.grupoMuscular = grupoMuscular;
 
   }
 
@@ -796,7 +887,8 @@ function salvarMetaTreino() {
         tipo,
 
       meta:
-        Number(valor)
+        Number(valor),
+      grupoMuscular: grupoMuscular
 
     });
 
@@ -812,6 +904,8 @@ function salvarMetaTreino() {
   mostrarMetas();
 
   atualizarListaExercicios();
+  mostrarGruposMusculares();
+  mostrarExerciciosHistoricosSemMeta();
 
   atualizarEvolucao();
 
@@ -824,6 +918,7 @@ function salvarMetaTreino() {
   document.getElementById(
     "valorMeta"
   ).value = "";
+  window.metaEmEdicao = null;
 
 
   alert(
@@ -885,6 +980,7 @@ function mostrarMetas() {
         <strong>
           🎯 ${meta.exercicio}
         </strong>
+        <p>Grupo muscular: ${meta.grupoMuscular || grupoSemClassificacao}</p>
 
         <p>
           Meta:
@@ -954,6 +1050,8 @@ function editarMeta(indice) {
   ).value =
     meta.meta;
 
+  document.getElementById("grupoMuscularMeta").value = meta.grupoMuscular || grupoSemClassificacao;
+
 
   window.metaEmEdicao =
     indice;
@@ -1008,6 +1106,8 @@ function excluirMeta(indice) {
   mostrarMetas();
 
   atualizarListaExercicios();
+  mostrarGruposMusculares();
+  mostrarExerciciosHistoricosSemMeta();
 
   atualizarEvolucao();
 
@@ -1042,9 +1142,7 @@ function atualizarListaExercicios() {
     function(meta) {
 
       if (
-        !nomes.includes(
-          meta.exercicio
-        )
+        !nomes.some(nome => nome.toLowerCase() === meta.exercicio.toLowerCase()) && meta.grupoMuscular === grupoTreinoSelecionado
       ) {
 
         nomes.push(
@@ -1058,13 +1156,11 @@ function atualizarListaExercicios() {
 
 
   // Exercícios já registrados
-  historicoTreino.forEach(
+  historicoTreino.filter(registro => !grupoTreinoSelecionado || obterGrupoExercicio(registro.exercicio) === grupoTreinoSelecionado).forEach(
     function(registro) {
 
       if (
-        !nomes.includes(
-          registro.exercicio
-        )
+        !nomes.some(nome => nome.toLowerCase() === registro.exercicio.toLowerCase()) && obterGrupoExercicio(registro.exercicio) === grupoTreinoSelecionado
       ) {
 
         nomes.push(
@@ -1088,7 +1184,7 @@ function atualizarListaExercicios() {
       );
 
     option.textContent =
-      "Cadastre uma meta primeiro";
+      "Nenhum exercício neste grupo";
 
     option.value = "";
 
@@ -4428,6 +4524,8 @@ document.addEventListener(
     mostrarMetas();
 
     atualizarListaExercicios();
+
+    inicializarGruposTreino();
 
     atualizarEvolucao();
 mostrarHistoricoCardio();
