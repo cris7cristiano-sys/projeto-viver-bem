@@ -389,61 +389,37 @@ function mostrarHistoricoTreino() {
   if (!tabela) return;
 
 
-  tabela.innerHTML = `
-
-    <tr>
-
-      <th>Data</th>
-
-      <th>Exercício</th>
-
-      <th>Carga</th>
-
-      <th>S1</th>
-
-      <th>S2</th>
-
-      <th>S3</th>
-
-    </tr>
-
-  `;
-
-
-  historicoTreino.filter(registro => exercicioPertenceAoGrupoSelecionado(registro.exercicio)).forEach(
-    function(registro) {
-
-      let novaLinha =
-        tabela.insertRow(-1);
-
-
-      novaLinha.insertCell(0).innerText =
-        registro.data;
-
-
-      novaLinha.insertCell(1).innerText =
-        registro.exercicio;
-
-
-      novaLinha.insertCell(2).innerText =
-        registro.carga !== undefined
-          ? registro.carga + " kg"
-          : "—";
-
-
-      novaLinha.insertCell(3).innerText =
-        registro.serie1;
-
-
-      novaLinha.insertCell(4).innerText =
-        registro.serie2;
-
-
-      novaLinha.insertCell(5).innerText =
-        registro.serie3;
-
+  let registros = historicoTreino.filter(registro => exercicioPertenceAoGrupoSelecionado(registro.exercicio, registro.grupoMuscularId));
+  let quantidadeSeries = Math.max(3, ...registros.map(registro => obterSeriesExecutadas(registro).length));
+  tabela.replaceChildren();
+  let cabecalho = tabela.insertRow(-1);
+  ["Data", "Exercício", "Carga", ...Array.from({ length: quantidadeSeries }, (_, indice) => `S${indice + 1}`)].forEach(titulo => {
+    let celula = document.createElement("th");
+    celula.textContent = titulo;
+    cabecalho.appendChild(celula);
+  });
+  registros.forEach(registro => {
+    let linha = tabela.insertRow(-1);
+    linha.insertCell(-1).textContent = registro.data || "—";
+    linha.insertCell(-1).textContent = registro.exercicio || "—";
+    let series = obterSeriesExecutadas(registro);
+    let carga = registro.carga !== undefined && registro.carga !== null && Number.isFinite(Number(registro.carga))
+      ? `${registro.carga} kg`
+      : "—";
+    if (Array.isArray(registro.series)) {
+      let cargas = [...new Set(series.map(serie => serie.carga).filter(valor => valor !== null))];
+      carga = cargas.length > 1 ? "Variável" : (cargas.length ? `${cargas[0]} kg` : "—");
     }
-  );
+    linha.insertCell(-1).textContent = carga;
+    for (let indice = 0; indice < quantidadeSeries; indice++) {
+      let celula = linha.insertCell(-1);
+      let serie = series[indice];
+      if (!serie) { celula.textContent = "—"; continue; }
+      celula.textContent = Array.isArray(registro.series)
+        ? `${serie.carga === null ? "" : `${serie.carga} kg · `}${serie.repeticoes}`
+        : String(serie.repeticoes);
+    }
+  });
 
 }
 
@@ -777,6 +753,9 @@ let grupoTreinoSelecionado = "";
 const chaveProgramacaoSemanalTreino = "programacaoSemanalTreino";
 const prefixoBackupProgramacaoSemanalTreino = "backupProgramacaoSemanalTreino_v1_";
 const versaoProgramacaoSemanalTreino = 1;
+const chaveRascunhoExecucaoTreino = "execucaoTreinoRascunho_v1";
+const chaveCheckpointHistoricoExecucao = "checkpointHistoricoExecucaoTreino_v1";
+const versaoExecucaoTreino = 1;
 const diasSemanaProgramacao = [
   { id: "segunda", nome: "Segunda-feira", curto: "Seg" },
   { id: "terca", nome: "Terça-feira", curto: "Ter" },
@@ -792,6 +771,10 @@ let mensagemErroProgramacaoSemanal = "";
 let editorProgramacaoSemanalAtivo = false;
 let editorProgramacaoSemanalSujo = false;
 let idRascunhoProgramacaoSemanal = "";
+let execucaoTreinoAtual = null;
+let erroRascunhoExecucaoTreino = "";
+let rascunhoExecucaoInvalido = false;
+let brutoRascunhoExecucaoInvalido = null;
 
 function salvarGruposExerciciosHistoricos() {
   localStorage.setItem("gruposExerciciosHistoricos", JSON.stringify(gruposExerciciosHistoricos));
@@ -912,7 +895,7 @@ function obterBackupTreinoValidado() {
 }
 
 function mostrarAvisoIntegridadeTreino() {
-  let telas = ["treino", "treinoIndividual", "meusTreinos", "treinoGrupo", "metas", "evolucaoTreino"];
+  let telas = ["treino", "treinoIndividual", "meusTreinos", "treinoGrupo", "execucaoTreino", "metas", "evolucaoTreino"];
   telas.forEach(idTela => {
     let tela = document.getElementById(idTela);
     if (!tela || document.getElementById("avisoIntegridadeTreino_" + idTela)) return;
@@ -928,6 +911,14 @@ function mostrarAvisoIntegridadeTreino() {
     botao.innerText = "Restaurar backup do Treino";
     botao.onclick = restaurarBackupTreino;
     aviso.appendChild(botao);
+    if (validarCheckpointHistoricoExecucao(localStorage.getItem(chaveCheckpointHistoricoExecucao))) {
+      let botaoHistorico = document.createElement("button");
+      botaoHistorico.type = "button";
+      botaoHistorico.className = "botao-secundario";
+      botaoHistorico.innerText = "Recuperar somente o histórico da execução";
+      botaoHistorico.onclick = restaurarCheckpointHistoricoExecucao;
+      aviso.appendChild(botaoHistorico);
+    }
     tela.insertBefore(aviso, tela.firstChild);
   });
 }
@@ -943,11 +934,12 @@ function bloquearModuloTreino(mensagem) {
     let elemento = document.getElementById(id);
     if (elemento) elemento.innerHTML = "";
   });
-  ["formularioRegistroTreino", "formularioNovoExercicioTreino"].forEach(id => {
+  ["formularioRegistroTreino", "formularioNovoExercicioTreino", "listaExecucaoTreino", "adicionarExercicioExecucao", "botaoFinalizarExecucao", "botaoCancelarExecucao"].forEach(id => {
     let formulario = document.getElementById(id);
     if (formulario && formulario.querySelectorAll) {
       formulario.querySelectorAll("input, select, button").forEach(controle => { controle.disabled = true; });
     }
+    if (formulario && "disabled" in formulario) formulario.disabled = true;
   });
   mostrarAvisoIntegridadeTreino();
 }
@@ -1158,8 +1150,12 @@ function obterGrupoIdExercicio(nome) {
   return grupo ? grupo.id : null;
 }
 
-function exercicioPertenceAoGrupoSelecionado(nome) {
+function exercicioPertenceAoGrupoSelecionado(nome, grupoMuscularId) {
   if (!grupoTreinoSelecionado) return true;
+  if (grupoMuscularId !== undefined) {
+    if (grupoTreinoSelecionado === grupoSemClassificacaoId) return !grupoMuscularId;
+    return grupoMuscularId === grupoTreinoSelecionado;
+  }
   if (grupoTreinoSelecionado === grupoSemClassificacaoId) return !obterGrupoIdExercicio(nome);
   return obterGrupoIdExercicio(nome) === grupoTreinoSelecionado;
 }
@@ -1298,6 +1294,9 @@ function mostrarProgramacaoSemanal() {
   let editor = document.getElementById("editorProgramacaoSemanal");
   if (!aviso || !resumo || !editor) return;
 
+  mostrarSessoesExecutadas();
+  mostrarAvisoExecucaoPendente();
+
   aviso.hidden = programacaoSemanalDisponivel;
   resumo.hidden = !programacaoSemanalDisponivel;
   editor.hidden = true;
@@ -1377,7 +1376,702 @@ function criarResumoTreinoProgramado(treino) {
     secao.appendChild(lista);
     detalhes.appendChild(secao);
   });
+
+  let botaoIniciar = document.createElement("button");
+  botaoIniciar.type = "button";
+  botaoIniciar.className = "botao-primario botao-iniciar-treino";
+  botaoIniciar.textContent = "▶ Iniciar treino";
+  botaoIniciar.addEventListener("click", evento => {
+    evento.preventDefault();
+    evento.stopPropagation();
+    iniciarExecucaoTreino(treino.id);
+  });
+  detalhes.appendChild(botaoIniciar);
   return detalhes;
+}
+
+function mostrarSessoesExecutadas() {
+  let lista = document.getElementById("listaSessoesExecutadas");
+  if (!lista) return;
+  lista.replaceChildren();
+  let sessoes = new Map();
+  historicoTreino.forEach(registro => {
+    if (!registro || !registro.sessaoExecucaoId) return;
+    if (!sessoes.has(registro.sessaoExecucaoId)) sessoes.set(registro.sessaoExecucaoId, []);
+    sessoes.get(registro.sessaoExecucaoId).push(registro);
+  });
+  let ordenadas = [...sessoes.entries()].reverse();
+  if (!ordenadas.length) {
+    let vazio = document.createElement("p");
+    vazio.className = "estado-dia-programacao";
+    vazio.textContent = "Nenhuma sessão realizada ainda.";
+    lista.appendChild(vazio);
+    return;
+  }
+  ordenadas.forEach(([sessaoId, registros]) => {
+    let card = document.createElement("details");
+    card.className = "sessao-realizada";
+    let resumo = document.createElement("summary");
+    let primeiro = registros[0];
+    let data = primeiro.data || "Data indisponível";
+    let origem = primeiro.nomeTreinoProgramado || "Treino realizado";
+    resumo.textContent = `${data} · ${origem} · ${registros.length} ${registros.length === 1 ? "exercício" : "exercícios"}`;
+    card.appendChild(resumo);
+    let listaExercicios = document.createElement("ol");
+    registros.forEach(registro => {
+      let linha = document.createElement("li");
+      let series = obterSeriesExecutadas(registro).map(serie => {
+        let carga = serie.carga === null ? "sem carga" : `${serie.carga} kg`;
+        return `${carga} × ${serie.repeticoes} reps`;
+      });
+      linha.textContent = `${registro.exercicio}: ${series.join("; ") || "sem séries registradas"}`;
+      listaExercicios.appendChild(linha);
+    });
+    card.appendChild(listaExercicios);
+    let identificador = document.createElement("span");
+    identificador.className = "sr-only";
+    identificador.textContent = `Identificador da sessão ${sessaoId}`;
+    card.appendChild(identificador);
+    lista.appendChild(card);
+  });
+}
+
+function gerarIdExecucaoTreino(prefixo) {
+  let id;
+  do {
+    id = (prefixo || "exec-") + (window.crypto && typeof window.crypto.randomUUID === "function"
+      ? window.crypto.randomUUID()
+      : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + "-" + Math.random().toString(36).slice(2));
+  } while (execucaoTreinoAtual && execucaoTreinoAtual.sessaoId === id);
+  return id;
+}
+
+function mostrarAvisoExecucaoPendente() {
+  let avisoInvalido = document.getElementById("rascunhoExecucaoInvalido");
+  let mensagemInvalido = document.getElementById("mensagemRascunhoExecucaoInvalido");
+  if (avisoInvalido) avisoInvalido.hidden = !rascunhoExecucaoInvalido;
+  if (mensagemInvalido && rascunhoExecucaoInvalido) mensagemInvalido.textContent = "O rascunho foi preservado sem alterações. Exporte uma cópia antes de descartá-lo; novos treinos não serão iniciados enquanto ele estiver pendente.";
+  let aviso = document.getElementById("execucaoPendente");
+  let mensagem = document.getElementById("mensagemExecucaoPendente");
+  if (!aviso || !mensagem) return;
+  aviso.hidden = !execucaoTreinoAtual;
+  if (execucaoTreinoAtual) mensagem.textContent = `${execucaoTreinoAtual.nomeTreino} · iniciado em ${new Date(execucaoTreinoAtual.iniciadaEm).toLocaleString("pt-BR")}. Os dados preenchidos estão salvos como rascunho.`;
+}
+
+function exportarRascunhoExecucaoInvalido() {
+  if (!rascunhoExecucaoInvalido || brutoRascunhoExecucaoInvalido === null || typeof Blob === "undefined" || !window.URL || !window.URL.createObjectURL) {
+    alert("Não foi possível preparar a cópia para download. O rascunho permanece preservado no armazenamento local.");
+    return false;
+  }
+  let blob = new Blob([brutoRascunhoExecucaoInvalido], { type: "application/json;charset=utf-8" });
+  let url = window.URL.createObjectURL(blob);
+  let link = document.createElement("a");
+  link.href = url;
+  link.download = "rascunho-execucao-treino-preservado.json";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+  return true;
+}
+
+function descartarRascunhoExecucaoInvalido() {
+  if (!rascunhoExecucaoInvalido || brutoRascunhoExecucaoInvalido === null) return false;
+  if (!confirm("Descartar definitivamente o rascunho inválido? Recomendo baixar uma cópia antes. O histórico e a programação não serão alterados.")) return false;
+  try {
+    if (localStorage.getItem(chaveRascunhoExecucaoTreino) !== brutoRascunhoExecucaoInvalido) {
+      alert("O rascunho mudou desde que foi lido. Ele foi mantido; recarregue o aplicativo antes de tentar novamente.");
+      return false;
+    }
+    localStorage.removeItem(chaveRascunhoExecucaoTreino);
+    if (localStorage.getItem(chaveRascunhoExecucaoTreino) !== null) throw new Error("O rascunho não foi removido.");
+    brutoRascunhoExecucaoInvalido = null;
+    rascunhoExecucaoInvalido = false;
+    erroRascunhoExecucaoTreino = "";
+    mostrarAvisoRascunhoExecucao();
+    mostrarAvisoExecucaoPendente();
+    mostrarProgramacaoSemanal();
+    return true;
+  } catch (erro) {
+    let restaurado = false;
+    try {
+      localStorage.setItem(chaveRascunhoExecucaoTreino, brutoRascunhoExecucaoInvalido);
+      restaurado = localStorage.getItem(chaveRascunhoExecucaoTreino) === brutoRascunhoExecucaoInvalido;
+    } catch (erroRollback) {
+      restaurado = localStorage.getItem(chaveRascunhoExecucaoTreino) === brutoRascunhoExecucaoInvalido;
+    }
+    if (!restaurado) bloquearModuloTreino("Não foi possível confirmar a preservação do rascunho inválido. O módulo Treino foi bloqueado para evitar sobrescrever dados incertos.");
+    alert(restaurado ? "Não foi possível descartar o rascunho; a cópia original foi restaurada." : mensagemBloqueioTreino);
+    console.error("Falha ao descartar rascunho inválido.", erro);
+    return false;
+  }
+}
+
+function retomarExecucaoTreino() {
+  if (!execucaoTreinoAtual || !treinoEstaDisponivel()) return false;
+  renderizarExecucaoTreino();
+  mostrarTela("execucaoTreino");
+  return true;
+}
+
+function validarRascunhoExecucaoTreino(dados) {
+  if (!dados || dados.versao !== versaoExecucaoTreino || typeof dados.sessaoId !== "string" || !dados.sessaoId || typeof dados.iniciadaEm !== "string" || !Number.isFinite(Date.parse(dados.iniciadaEm)) || typeof dados.nomeTreino !== "string" || !dados.nomeTreino.trim() || !(dados.novoExercicioNome === undefined || typeof dados.novoExercicioNome === "string") || !(dados.novoGrupoId === undefined || typeof dados.novoGrupoId === "string") || !Array.isArray(dados.exercicios)) return false;
+  let idsExercicios = new Set();
+  for (let exercicio of dados.exercicios) {
+    if (!exercicio || typeof exercicio.execucaoId !== "string" || !exercicio.execucaoId || idsExercicios.has(exercicio.execucaoId) || typeof exercicio.nome !== "string" || !exercicio.nome.trim() || !(exercicio.exercicioId === null || typeof exercicio.exercicioId === "string") || !(exercicio.grupoMuscularId === null || typeof exercicio.grupoMuscularId === "string") || !Array.isArray(exercicio.series)) return false;
+    idsExercicios.add(exercicio.execucaoId);
+    let idsSeries = new Set();
+    for (let serie of exercicio.series) {
+      if (!serie || typeof serie.id !== "string" || !serie.id || idsSeries.has(serie.id) || typeof serie.carga !== "string" || typeof serie.repeticoes !== "string") return false;
+      idsSeries.add(serie.id);
+    }
+  }
+  return true;
+}
+
+function criarRascunhoExecucaoTreino(treino) {
+  let agora = new Date().toISOString();
+  return {
+    versao: versaoExecucaoTreino,
+    sessaoId: gerarIdExecucaoTreino("sessao-"),
+    iniciadaEm: agora,
+    treinoProgramadoId: treino.id,
+    programacaoSemanalId: programacaoSemanalTreino.id,
+    nomeProgramacaoSemanal: programacaoSemanalTreino.nome,
+    nomeTreino: treino.nome,
+    novoExercicioNome: "",
+    novoGrupoId: "",
+    exercicios: treino.grupos.flatMap(grupoTreino => {
+      let grupo = gruposTreinoCatalogo.find(item => item.id === grupoTreino.grupoMuscularId);
+      return grupoTreino.exercicios.map(item => {
+        let exercicio = bibliotecaExercicios.find(candidato => candidato.id === item.exercicioId);
+        return {
+          execucaoId: gerarIdExecucaoTreino("item-"),
+          exercicioId: item.exercicioId,
+          nome: exercicio ? exercicio.nome : "Exercício indisponível",
+          grupoMuscularId: grupoTreino.grupoMuscularId,
+          grupoMuscular: grupo ? grupo.nome : "",
+          seriesPlanejadas: item.seriesPlanejadas,
+          repeticoesPlanejadas: item.repeticoesPlanejadas,
+          series: Array.from({ length: item.seriesPlanejadas }, () => ({ id: gerarIdExecucaoTreino("serie-"), carga: "", repeticoes: "" }))
+        };
+      });
+    })
+  };
+}
+
+function salvarRascunhoExecucaoTreino() {
+  if (!execucaoTreinoAtual || rascunhoExecucaoInvalido || !treinoEstaDisponivel()) return false;
+  if (!validarRascunhoExecucaoTreino(execucaoTreinoAtual)) {
+    erroRascunhoExecucaoTreino = "O rascunho da execução ficou inconsistente e foi mantido sem alteração. O módulo Treino foi bloqueado para proteger os dados.";
+    bloquearModuloTreino(erroRascunhoExecucaoTreino);
+    return false;
+  }
+  let anterior = localStorage.getItem(chaveRascunhoExecucaoTreino);
+  let novo = JSON.stringify(execucaoTreinoAtual);
+  try {
+    localStorage.setItem(chaveRascunhoExecucaoTreino, novo);
+    if (localStorage.getItem(chaveRascunhoExecucaoTreino) !== novo) throw new Error("A gravação do rascunho não pôde ser verificada.");
+    erroRascunhoExecucaoTreino = "";
+    mostrarAvisoRascunhoExecucao();
+    return true;
+  } catch (erro) {
+    let rollbackOk = false;
+    try {
+      if (anterior === null) localStorage.removeItem(chaveRascunhoExecucaoTreino);
+      else localStorage.setItem(chaveRascunhoExecucaoTreino, anterior);
+      rollbackOk = localStorage.getItem(chaveRascunhoExecucaoTreino) === anterior;
+    } catch (erroRollback) {
+      rollbackOk = localStorage.getItem(chaveRascunhoExecucaoTreino) === anterior;
+    }
+    erroRascunhoExecucaoTreino = rollbackOk
+      ? "Não foi possível salvar o rascunho neste momento. Os dados desta tela permanecem preenchidos; mantenha o aplicativo aberto até liberar espaço e tentar novamente."
+      : "A gravação e a restauração do rascunho falharam. O módulo Treino foi bloqueado para proteger os dados.";
+    mostrarAvisoRascunhoExecucao();
+    if (!rollbackOk) bloquearModuloTreino(erroRascunhoExecucaoTreino);
+    console.error("Falha ao persistir rascunho da execução.", erro);
+    return false;
+  }
+}
+
+function mostrarAvisoRascunhoExecucao() {
+  let aviso = document.getElementById("avisoRascunhoExecucao");
+  if (!aviso) return;
+  aviso.hidden = !erroRascunhoExecucaoTreino;
+  aviso.textContent = erroRascunhoExecucaoTreino;
+}
+
+function inicializarExecucaoTreino() {
+  let seletorGrupo = document.getElementById("grupoExercicioExecucao");
+  if (seletorGrupo) {
+    seletorGrupo.replaceChildren(new Option("Selecione um grupo muscular", ""));
+    gruposTreinoCatalogo.filter(grupo => grupo.ativo !== false).forEach(grupo => seletorGrupo.add(new Option(grupo.nome, grupo.id)));
+  }
+  let lista = document.getElementById("listaExecucaoTreino");
+  if (lista) {
+    ["input", "change"].forEach(tipo => lista.addEventListener(tipo, atualizarCampoExecucaoTreino));
+  }
+  let campoNomeExtra = document.getElementById("nomeExercicioExecucao");
+  let seletorGrupoExtra = document.getElementById("grupoExercicioExecucao");
+  if (campoNomeExtra) {
+    campoNomeExtra.addEventListener("input", () => {
+      if (!execucaoTreinoAtual) return;
+      let anterior = execucaoTreinoAtual.novoExercicioNome || "";
+      execucaoTreinoAtual.novoExercicioNome = campoNomeExtra.value;
+      if (!salvarRascunhoExecucaoTreino()) {
+        execucaoTreinoAtual.novoExercicioNome = anterior;
+        campoNomeExtra.value = anterior;
+      }
+    });
+  }
+  if (seletorGrupoExtra) {
+    seletorGrupoExtra.addEventListener("change", () => {
+      if (!execucaoTreinoAtual) return;
+      let anterior = execucaoTreinoAtual.novoGrupoId || "";
+      execucaoTreinoAtual.novoGrupoId = seletorGrupoExtra.value;
+      if (!salvarRascunhoExecucaoTreino()) {
+        execucaoTreinoAtual.novoGrupoId = anterior;
+        seletorGrupoExtra.value = anterior;
+      }
+    });
+  }
+
+  let bruto = localStorage.getItem(chaveRascunhoExecucaoTreino);
+  if (bruto === null) return;
+  try {
+    let rascunho = JSON.parse(bruto);
+    if (!validarRascunhoExecucaoTreino(rascunho)) throw new Error("Formato inválido.");
+    if (historicoTreino.some(registro => registro.sessaoExecucaoId === rascunho.sessaoId)) {
+      localStorage.removeItem(chaveRascunhoExecucaoTreino);
+      return;
+    }
+    if (rascunho.novoExercicioNome === undefined) rascunho.novoExercicioNome = "";
+    if (rascunho.novoGrupoId === undefined) rascunho.novoGrupoId = "";
+    execucaoTreinoAtual = rascunho;
+  } catch (erro) {
+    brutoRascunhoExecucaoInvalido = bruto;
+    rascunhoExecucaoInvalido = true;
+    console.error("Rascunho de execução inválido; os dados foram preservados.", erro);
+    erroRascunhoExecucaoTreino = "O rascunho existente não pôde ser validado e foi preservado. O histórico não foi alterado.";
+    mostrarAvisoRascunhoExecucao();
+    mostrarAvisoExecucaoPendente();
+  }
+}
+
+function iniciarExecucaoTreino(treinoId) {
+  if (!treinoEstaDisponivel() || !programacaoSemanalDisponivel) return false;
+  if (rascunhoExecucaoInvalido) {
+    alert("Há um rascunho inválido preservado. Baixe uma cópia e resolva esse rascunho antes de iniciar outro treino.");
+    return false;
+  }
+  if (!programacaoSemanalTreino || !validarProgramacaoSemanal(programacaoSemanalTreino)) {
+    alert("A programação não está disponível ou contém referências inválidas. Nenhuma execução foi iniciada.");
+    return false;
+  }
+  if (execucaoTreinoAtual) {
+    if (execucaoTreinoAtual.treinoProgramadoId === treinoId) {
+      if (!confirm(`Existe uma execução de ${execucaoTreinoAtual.nomeTreino} em andamento. Deseja retomá-la?`)) return false;
+      renderizarExecucaoTreino();
+      mostrarTela("execucaoTreino");
+      return true;
+    }
+    alert(`Existe uma execução de ${execucaoTreinoAtual.nomeTreino} em andamento. Retome-a ou cancele-a antes de iniciar outro treino.`);
+    return false;
+  }
+  let treino = programacaoSemanalTreino.treinos.find(item => item.id === treinoId);
+  if (!treino) {
+    alert("Este treino não existe mais na programação. Nenhuma execução foi iniciada.");
+    return false;
+  }
+  let rascunho = criarRascunhoExecucaoTreino(treino);
+  if (!validarRascunhoExecucaoTreino(rascunho)) {
+    alert("Não foi possível preparar a execução porque há exercícios inválidos no treino programado.");
+    return false;
+  }
+  execucaoTreinoAtual = rascunho;
+  if (!salvarRascunhoExecucaoTreino()) {
+    execucaoTreinoAtual = null;
+    return false;
+  }
+  renderizarExecucaoTreino();
+  mostrarAvisoExecucaoPendente();
+  mostrarTela("execucaoTreino");
+  return true;
+}
+
+function renderizarExecucaoTreino() {
+  if (!execucaoTreinoAtual) return;
+  document.getElementById("tituloExecucaoTreino").textContent = execucaoTreinoAtual.nomeTreino;
+  document.getElementById("origemExecucaoTreino").textContent = `Programação: ${execucaoTreinoAtual.nomeProgramacaoSemanal} · Iniciado em ${new Date(execucaoTreinoAtual.iniciadaEm).toLocaleString("pt-BR")}`;
+  let lista = document.getElementById("listaExecucaoTreino");
+  document.getElementById("nomeExercicioExecucao").value = execucaoTreinoAtual.novoExercicioNome || "";
+  document.getElementById("grupoExercicioExecucao").value = execucaoTreinoAtual.novoGrupoId || "";
+  lista.replaceChildren();
+  execucaoTreinoAtual.exercicios.forEach((exercicio, indiceExercicio) => {
+    let cartao = document.createElement("article");
+    cartao.className = "card exercicio-execucao";
+    cartao.dataset.execucaoId = exercicio.execucaoId;
+    let cabecalho = document.createElement("div");
+    cabecalho.className = "cabecalho-exercicio-execucao";
+    let titulo = document.createElement("h3");
+    titulo.textContent = exercicio.nome;
+    cabecalho.appendChild(titulo);
+    let grupo = document.createElement("p");
+    grupo.className = "grupo-exercicio-execucao";
+    grupo.textContent = exercicio.grupoMuscular || "Sem grupo";
+    cabecalho.appendChild(grupo);
+    let removerExercicio = document.createElement("button");
+    removerExercicio.type = "button";
+    removerExercicio.className = "botao-remover-exercicio-execucao";
+    removerExercicio.textContent = "Remover exercício";
+    removerExercicio.setAttribute("aria-label", `Remover ${exercicio.nome} desta execução`);
+    removerExercicio.addEventListener("click", () => removerExercicioExecucao(indiceExercicio));
+    cabecalho.appendChild(removerExercicio);
+    cartao.appendChild(cabecalho);
+    if (exercicio.seriesPlanejadas) {
+      let planejado = document.createElement("p");
+      planejado.className = "planejado-execucao";
+      planejado.textContent = `Planejado: ${exercicio.seriesPlanejadas} séries × ${exercicio.repeticoesPlanejadas} repetições. Registre abaixo o que realmente fez.`;
+      cartao.appendChild(planejado);
+    }
+    let listaSeries = document.createElement("div");
+    listaSeries.className = "lista-series-execucao";
+    exercicio.series.forEach((serie, indiceSerie) => {
+      let linha = document.createElement("div");
+      linha.className = "linha-serie-execucao";
+      let nomeSerie = document.createElement("strong");
+      nomeSerie.textContent = `Série ${indiceSerie + 1}`;
+      linha.appendChild(nomeSerie);
+      let cargaLabel = document.createElement("label");
+      cargaLabel.textContent = "Carga (kg)";
+      let cargaInput = document.createElement("input");
+      cargaInput.type = "number";
+      cargaInput.min = "0";
+      cargaInput.step = "0.5";
+      cargaInput.inputMode = "decimal";
+      cargaInput.placeholder = "Sem carga";
+      cargaInput.value = serie.carga;
+      cargaInput.dataset.execucaoCampo = "carga";
+      cargaInput.dataset.execucaoId = exercicio.execucaoId;
+      cargaInput.dataset.serieId = serie.id;
+      cargaLabel.appendChild(cargaInput);
+      linha.appendChild(cargaLabel);
+      let repsLabel = document.createElement("label");
+      repsLabel.textContent = "Repetições";
+      let repsInput = document.createElement("input");
+      repsInput.type = "number";
+      repsInput.min = "1";
+      repsInput.step = "1";
+      repsInput.inputMode = "numeric";
+      repsInput.placeholder = "Realizadas";
+      repsInput.value = serie.repeticoes;
+      repsInput.dataset.execucaoCampo = "repeticoes";
+      repsInput.dataset.execucaoId = exercicio.execucaoId;
+      repsInput.dataset.serieId = serie.id;
+      repsLabel.appendChild(repsInput);
+      linha.appendChild(repsLabel);
+      let removerSerie = document.createElement("button");
+      removerSerie.type = "button";
+      removerSerie.className = "botao-remover-serie";
+      removerSerie.textContent = "Remover série";
+      removerSerie.setAttribute("aria-label", `Remover série ${indiceSerie + 1} de ${exercicio.nome}`);
+      removerSerie.addEventListener("click", () => removerSerieExecucao(indiceExercicio, serie.id));
+      linha.appendChild(removerSerie);
+      listaSeries.appendChild(linha);
+    });
+    cartao.appendChild(listaSeries);
+    let adicionarSerie = document.createElement("button");
+    adicionarSerie.type = "button";
+    adicionarSerie.className = "botao-secundario botao-adicionar-serie";
+    adicionarSerie.textContent = "＋ Adicionar série";
+    adicionarSerie.addEventListener("click", () => adicionarSerieExecucao(indiceExercicio));
+    cartao.appendChild(adicionarSerie);
+    lista.appendChild(cartao);
+  });
+  mostrarAvisoRascunhoExecucao();
+}
+
+function atualizarCampoExecucaoTreino(evento) {
+  let campo = evento.target;
+  if (!campo || !campo.dataset || !campo.dataset.execucaoCampo || !execucaoTreinoAtual) return;
+  let exercicio = execucaoTreinoAtual.exercicios.find(item => item.execucaoId === campo.dataset.execucaoId);
+  let serie = exercicio && exercicio.series.find(item => item.id === campo.dataset.serieId);
+  if (!serie) return;
+  let valorAnterior = serie[campo.dataset.execucaoCampo];
+  serie[campo.dataset.execucaoCampo] = campo.value;
+  if (!salvarRascunhoExecucaoTreino()) {
+    serie[campo.dataset.execucaoCampo] = valorAnterior;
+    campo.value = valorAnterior;
+  }
+}
+
+function aplicarAlteracaoRascunhoExecucao(alteracao) {
+  if (!execucaoTreinoAtual || rascunhoExecucaoInvalido || !treinoEstaDisponivel()) return false;
+  let anterior = JSON.parse(JSON.stringify(execucaoTreinoAtual));
+  alteracao(execucaoTreinoAtual);
+  if (salvarRascunhoExecucaoTreino()) return true;
+  execucaoTreinoAtual = anterior;
+  renderizarExecucaoTreino();
+  return false;
+}
+
+function adicionarSerieExecucao(indiceExercicio) {
+  if (!execucaoTreinoAtual || !execucaoTreinoAtual.exercicios[indiceExercicio]) return;
+  if (aplicarAlteracaoRascunhoExecucao(rascunho => rascunho.exercicios[indiceExercicio].series.push({ id: gerarIdExecucaoTreino("serie-"), carga: "", repeticoes: "" }))) renderizarExecucaoTreino();
+}
+
+function removerSerieExecucao(indiceExercicio, serieId) {
+  if (!execucaoTreinoAtual || !execucaoTreinoAtual.exercicios[indiceExercicio]) return;
+  if (aplicarAlteracaoRascunhoExecucao(rascunho => { rascunho.exercicios[indiceExercicio].series = rascunho.exercicios[indiceExercicio].series.filter(serie => serie.id !== serieId); })) renderizarExecucaoTreino();
+}
+
+function removerExercicioExecucao(indiceExercicio) {
+  if (!execucaoTreinoAtual) return;
+  if (aplicarAlteracaoRascunhoExecucao(rascunho => { rascunho.exercicios.splice(indiceExercicio, 1); })) renderizarExecucaoTreino();
+}
+
+function adicionarExercicioExecucao() {
+  if (!execucaoTreinoAtual || !treinoEstaDisponivel()) return;
+  let campoNome = document.getElementById("nomeExercicioExecucao");
+  let seletorGrupo = document.getElementById("grupoExercicioExecucao");
+  let nome = campoNome.value.trim();
+  if (!nome) { alert("Informe o nome do exercício."); campoNome.focus(); return; }
+  if (execucaoTreinoAtual.exercicios.some(item => normalizarNomeTreino(item.nome) === normalizarNomeTreino(nome))) {
+    alert("Este exercício já está nesta execução.");
+    return;
+  }
+  let existente = buscarExercicioBiblioteca(nome);
+  let grupo = existente ? gruposTreinoCatalogo.find(item => item.id === existente.grupoMuscularId) : gruposTreinoCatalogo.find(item => item.id === seletorGrupo.value);
+  let novoExercicio = {
+    execucaoId: gerarIdExecucaoTreino("item-"),
+    exercicioId: existente ? existente.id : null,
+    nome: existente ? existente.nome : nome,
+    grupoMuscularId: grupo ? grupo.id : null,
+    grupoMuscular: grupo ? grupo.nome : "Sem grupo",
+    seriesPlanejadas: 0,
+    repeticoesPlanejadas: 0,
+    series: [{ id: gerarIdExecucaoTreino("serie-"), carga: "", repeticoes: "" }]
+  };
+  if (!aplicarAlteracaoRascunhoExecucao(rascunho => {
+    rascunho.exercicios.push(novoExercicio);
+    rascunho.novoExercicioNome = "";
+    rascunho.novoGrupoId = "";
+  })) return;
+  campoNome.value = "";
+  seletorGrupo.value = "";
+  renderizarExecucaoTreino();
+}
+
+function obterSeriesExecutadas(registro) {
+  if (Array.isArray(registro.series)) {
+    return registro.series.filter(serie => serie && Number.isFinite(Number(serie.repeticoes))).map((serie, indice) => ({
+      ordem: Number.isSafeInteger(serie.ordem) ? serie.ordem : indice + 1,
+      carga: serie.carga === null || serie.carga === undefined || serie.carga === "" ? null : Number(serie.carga),
+      repeticoes: Number(serie.repeticoes)
+    }));
+  }
+  return [registro.serie1, registro.serie2, registro.serie3]
+    .map((repeticoes, indice) => ({ ordem: indice + 1, carga: registro.carga === undefined || registro.carga === null ? null : Number(registro.carga), repeticoes: Number(repeticoes) }))
+    .filter(serie => Number.isFinite(serie.repeticoes));
+}
+
+function criarRegistrosExecucaoTreino(rascunho, dataFinalizacao) {
+  let data = new Date(rascunho.iniciadaEm).toLocaleDateString("pt-BR");
+  let finalizadaEm = dataFinalizacao || new Date().toISOString();
+  let resultado = [];
+  for (let exercicio of rascunho.exercicios) {
+    let series = [];
+    for (let serie of exercicio.series) {
+      let repsVazias = serie.repeticoes.trim() === "";
+      let cargaVazia = serie.carga.trim() === "";
+      if (repsVazias && cargaVazia) continue;
+      if (repsVazias) return null;
+      let repeticoes = Number(serie.repeticoes);
+      let carga = cargaVazia ? null : Number(serie.carga);
+      if (!Number.isSafeInteger(repeticoes) || repeticoes < 1 || (carga !== null && (!Number.isFinite(carga) || carga < 0))) return null;
+      series.push({ carga: carga, repeticoes: repeticoes });
+    }
+    if (!series.length) continue;
+    let registro = {
+      data: data,
+      exercicio: exercicio.nome,
+      exercicioId: exercicio.exercicioId,
+      grupoMuscularId: exercicio.grupoMuscularId,
+      carga: series[0].carga,
+      serie1: series[0] ? series[0].repeticoes : 0,
+      serie2: series[1] ? series[1].repeticoes : 0,
+      serie3: series[2] ? series[2].repeticoes : 0,
+      series: series.map((serie, indice) => ({ ordem: indice + 1, carga: serie.carga, repeticoes: serie.repeticoes })),
+      sessaoExecucaoId: rascunho.sessaoId,
+      iniciadaEm: rascunho.iniciadaEm,
+      finalizadaEm: finalizadaEm,
+      treinoProgramadoId: rascunho.treinoProgramadoId || null,
+      programacaoSemanalId: rascunho.programacaoSemanalId || null,
+      nomeTreinoProgramado: rascunho.nomeTreino || "Treino livre",
+      nomeProgramacaoSemanal: rascunho.nomeProgramacaoSemanal || null,
+      origem: rascunho.treinoProgramadoId ? "programada" : "livre"
+    };
+    resultado.push(registro);
+  }
+  return resultado;
+}
+
+function salvarCheckpointHistoricoExecucao(valorAnterior) {
+  let checkpoint = {
+    versao: 1,
+    criadoEm: new Date().toISOString(),
+    valorAnterior: valorAnterior,
+    checksum: ""
+  };
+  checkpoint.checksum = calcularChecksumBackupTreino(JSON.stringify({ versao: checkpoint.versao, criadoEm: checkpoint.criadoEm, valorAnterior: checkpoint.valorAnterior }));
+  let serializado = JSON.stringify(checkpoint);
+  localStorage.setItem(chaveCheckpointHistoricoExecucao, serializado);
+  if (localStorage.getItem(chaveCheckpointHistoricoExecucao) !== serializado) throw new Error("O checkpoint de segurança do histórico não pôde ser verificado.");
+}
+
+function validarCheckpointHistoricoExecucao(raw) {
+  if (!raw) return false;
+  try {
+    let checkpoint = JSON.parse(raw);
+    if (!checkpoint || checkpoint.versao !== 1 || typeof checkpoint.criadoEm !== "string" || !(checkpoint.valorAnterior === null || typeof checkpoint.valorAnterior === "string")) return false;
+    if (checkpoint.valorAnterior !== null) {
+      let anterior = JSON.parse(checkpoint.valorAnterior);
+      if (!Array.isArray(anterior) || !anterior.every(registro => registro && typeof registro === "object" && !Array.isArray(registro))) return false;
+    }
+    let dados = { versao: checkpoint.versao, criadoEm: checkpoint.criadoEm, valorAnterior: checkpoint.valorAnterior };
+    return checkpoint.checksum === calcularChecksumBackupTreino(JSON.stringify(dados));
+  } catch (erro) { return false; }
+}
+
+function restaurarCheckpointHistoricoExecucao() {
+  let rawCheckpoint = localStorage.getItem(chaveCheckpointHistoricoExecucao);
+  if (!validarCheckpointHistoricoExecucao(rawCheckpoint)) {
+    alert("O checkpoint do histórico está ausente ou inválido. Os dados atuais não foram alterados.");
+    return false;
+  }
+  let checkpoint = JSON.parse(rawCheckpoint);
+  let registrosAtuais = contarItensStorageSeguro("historicoTreino");
+  let registrosCheckpoint = checkpoint.valorAnterior === null ? 0 : JSON.parse(checkpoint.valorAnterior).length;
+  if (!confirm(`A recuperação substituirá somente historicoTreino (${registrosAtuais} registros) pela cópia de ${new Date(checkpoint.criadoEm).toLocaleString("pt-BR")} (${registrosCheckpoint} registros). Os registros adicionados depois dessa cópia poderão ser perdidos. Biblioteca, metas, programação e backups não serão alterados. Deseja continuar?`)) return false;
+  let atual = localStorage.getItem("historicoTreino");
+  try {
+    if (checkpoint.valorAnterior === null) localStorage.removeItem("historicoTreino");
+    else localStorage.setItem("historicoTreino", checkpoint.valorAnterior);
+    if (localStorage.getItem("historicoTreino") !== checkpoint.valorAnterior) throw new Error("O histórico restaurado não pôde ser verificado.");
+    window.location.reload();
+    return true;
+  } catch (erro) {
+    try {
+      if (atual === null) localStorage.removeItem("historicoTreino");
+      else localStorage.setItem("historicoTreino", atual);
+    } catch (erroRollback) {}
+    bloquearModuloTreino("A recuperação isolada do histórico falhou. O checkpoint e os demais backups foram preservados; o módulo Treino permanece bloqueado.");
+    console.error("Falha ao recuperar checkpoint do histórico.", erro);
+    return false;
+  }
+}
+
+function finalizarExecucaoTreino() {
+  if (!execucaoTreinoAtual || !treinoEstaDisponivel()) return false;
+  if (!validarRascunhoExecucaoTreino(execucaoTreinoAtual)) { alert("A execução não passou pela validação. Os dados foram mantidos no rascunho."); return false; }
+  let registros = criarRegistrosExecucaoTreino(execucaoTreinoAtual);
+  if (registros === null) { alert("Há uma série com repetições ou carga inválidas. Corrija os campos ou remova essa série; o rascunho foi mantido."); return false; }
+  if (!registros.length) { alert("Registre ao menos uma série com repetições válidas ou cancele a execução."); return false; }
+  if (registros.length < execucaoTreinoAtual.exercicios.length && !confirm("Exercícios sem nenhuma série preenchida serão ignorados no histórico. Deseja finalizar assim?")) return false;
+  let anterior = localStorage.getItem("historicoTreino");
+  let historicoAnterior;
+  try {
+    historicoAnterior = anterior === null ? [] : JSON.parse(anterior);
+    if (!Array.isArray(historicoAnterior)) throw new Error("O histórico não é uma lista válida.");
+    if (historicoAnterior.some(registro => registro.sessaoExecucaoId === execucaoTreinoAtual.sessaoId)) {
+      alert("Esta execução já aparece no histórico. O rascunho duplicado foi preservado para conferência e não será salvo novamente.");
+      return false;
+    }
+  } catch (erro) {
+    alert("O histórico atual não pôde ser validado. Nenhum registro foi alterado e o rascunho foi preservado.");
+    console.error("Histórico inválido ao concluir execução.", erro);
+    return false;
+  }
+  let valorNovo = JSON.stringify(historicoAnterior.concat(registros));
+  try {
+    salvarCheckpointHistoricoExecucao(anterior);
+  } catch (erroCheckpoint) {
+    alert("Não foi possível criar e verificar um checkpoint independente do histórico. A execução não foi salva; libere espaço no armazenamento e tente novamente. Os backups existentes foram mantidos.");
+    console.error("Falha ao preparar checkpoint do histórico.", erroCheckpoint);
+    return false;
+  }
+
+  try {
+    localStorage.setItem("historicoTreino", valorNovo);
+    if (localStorage.getItem("historicoTreino") !== valorNovo) throw new Error("A gravação do histórico não pôde ser verificada.");
+  } catch (erroGravacao) {
+    let rollbackOk = false;
+    try {
+      if (anterior === null) localStorage.removeItem("historicoTreino");
+      else localStorage.setItem("historicoTreino", anterior);
+      rollbackOk = localStorage.getItem("historicoTreino") === anterior;
+    } catch (erroRollback) {
+      rollbackOk = localStorage.getItem("historicoTreino") === anterior;
+    }
+    if (rollbackOk) {
+      historicoTreino = historicoAnterior;
+      alert("A sessão não foi salva. O histórico anterior foi restaurado e o rascunho permanece disponível.");
+    } else {
+      bloquearModuloTreino("A gravação do histórico e o rollback falharam. O módulo Treino foi bloqueado. O checkpoint independente e os backups existentes foram preservados para recuperação.");
+      alert(mensagemBloqueioTreino);
+    }
+    console.error("Falha ao salvar execução; rollback " + (rollbackOk ? "concluído." : "incompleto."), erroGravacao);
+    return false;
+  }
+
+  historicoTreino = historicoAnterior.concat(registros);
+  let avisoFinal = "Treino salvo no histórico.";
+  try {
+    localStorage.removeItem(chaveRascunhoExecucaoTreino);
+    if (localStorage.getItem(chaveRascunhoExecucaoTreino) !== null) avisoFinal += " O rascunho continua armazenado; ele será reconhecido como concluído na próxima abertura.";
+  } catch (erroLimpeza) {
+    avisoFinal += " O rascunho permanece salvo e será reconhecido como concluído na próxima abertura.";
+  }
+  execucaoTreinoAtual = null;
+  erroRascunhoExecucaoTreino = "";
+  mostrarHistoricoTreino();
+  mostrarProgramacaoSemanal();
+  atualizarResumoTreinos();
+  atualizarEvolucao();
+  alert(avisoFinal);
+  mostrarTela("meusTreinos");
+  return true;
+}
+
+function cancelarExecucaoTreino() {
+  if (!execucaoTreinoAtual) return false;
+  let preenchido = Boolean(execucaoTreinoAtual.novoExercicioNome || execucaoTreinoAtual.novoGrupoId) || execucaoTreinoAtual.exercicios.some(exercicio => exercicio.series.some(serie => serie.carga !== "" || serie.repeticoes !== ""));
+  if (preenchido && !confirm("Cancelar a execução? Os dados do rascunho serão descartados e nenhum histórico será criado.")) return false;
+  let brutoAnterior = localStorage.getItem(chaveRascunhoExecucaoTreino);
+  if (brutoAnterior === null) {
+    alert("O rascunho não foi encontrado no armazenamento. A execução permanece aberta para evitar perda de dados.");
+    return false;
+  }
+  try {
+    localStorage.removeItem(chaveRascunhoExecucaoTreino);
+    if (localStorage.getItem(chaveRascunhoExecucaoTreino) !== null) throw new Error("O rascunho ainda existe.");
+  } catch (erro) {
+    let restaurado = false;
+    try {
+      localStorage.setItem(chaveRascunhoExecucaoTreino, brutoAnterior);
+      restaurado = localStorage.getItem(chaveRascunhoExecucaoTreino) === brutoAnterior;
+    } catch (erroRollback) {
+      try { restaurado = localStorage.getItem(chaveRascunhoExecucaoTreino) === brutoAnterior; } catch (erroLeitura) { restaurado = false; }
+    }
+    if (!restaurado) bloquearModuloTreino("O cancelamento não pôde confirmar a remoção nem restaurar o rascunho. O módulo Treino foi bloqueado para proteger os dados.");
+    alert(restaurado ? "Não foi possível remover o rascunho. A cópia anterior foi restaurada e nenhum histórico foi criado." : mensagemBloqueioTreino);
+    return false;
+  }
+  execucaoTreinoAtual = null;
+  erroRascunhoExecucaoTreino = "";
+  mostrarProgramacaoSemanal();
+  mostrarTela("meusTreinos");
+  return true;
 }
 
 function abrirEditorProgramacaoSemanal() {
@@ -1389,10 +2083,10 @@ function abrirEditorProgramacaoSemanal() {
   document.getElementById("editorProgramacaoSemanal").hidden = false;
   document.getElementById("editorProgramacaoSemanal").style.display = "block";
   document.getElementById("nomeProgramacaoSemanal").value = programacaoSemanalTreino ? programacaoSemanalTreino.nome : "Minha semana";
-  renderizarDescansosEditorProgramacao(programacaoSemanalTreino ? programacaoSemanalTreino.diasDescanso : []);
   let lista = document.getElementById("treinosProgramacaoEditor");
   lista.replaceChildren();
   (programacaoSemanalTreino ? programacaoSemanalTreino.treinos : []).forEach((treino, indice) => lista.appendChild(criarEditorTreinoProgramado(treino, indice)));
+  renderizarDiasEditorProgramacao(null, programacaoSemanalTreino ? programacaoSemanalTreino.treinos : []);
   if (programacaoSemanalTreino) {
     document.getElementById("nomeProgramacaoSemanal").dataset.nomeSalvo = programacaoSemanalTreino.nome;
   } else {
@@ -1400,19 +2094,100 @@ function abrirEditorProgramacaoSemanal() {
   }
 }
 
-function renderizarDescansosEditorProgramacao(diasMarcados) {
-  let container = document.getElementById("diasDescansoProgramacaoEditor");
+function capturarEstadosDiasEditor() {
+  let estados = {};
+  let container = document.getElementById("diasProgramacaoEditor");
+  if (!container) return estados;
+  container.querySelectorAll("[data-dia-config]").forEach(cartao => {
+    let diaId = cartao.dataset.diaConfig;
+    let opcao = cartao.querySelector("[data-estado-dia]:checked");
+    estados[diaId] = {
+      estado: opcao ? opcao.value : "sem-treino",
+      treinos: [...cartao.querySelectorAll("[data-treino-dia-id]:checked")].map(input => input.dataset.treinoDiaId)
+    };
+  });
+  return estados;
+}
+
+function renderizarDiasEditorProgramacao(estadosExistentes, treinosModelo) {
+  let container = document.getElementById("diasProgramacaoEditor");
   if (!container) return;
+  let treinos = treinosModelo || [...document.querySelectorAll("#treinosProgramacaoEditor > .sessao-programacao-editor")].map(sessao => ({
+    id: sessao.dataset.sessaoId,
+    nome: sessao.querySelector("[data-treino-nome]").value.trim() || "Treino sem nome",
+    diasSemana: []
+  }));
+  let estados = estadosExistentes || {};
   container.replaceChildren();
   diasSemanaProgramacao.forEach(dia => {
-    let rotulo = document.createElement("label");
-    rotulo.className = "opcao-dia descanso-opcao-dia";
-    let input = document.createElement("input");
-    input.type = "checkbox";
-    input.dataset.descansoDia = dia.id;
-    input.checked = diasMarcados.includes(dia.id);
-    rotulo.append(input, document.createTextNode(dia.curto));
-    container.appendChild(rotulo);
+    let estadoSalvo = estados[dia.id];
+    let modo = estadoSalvo ? estadoSalvo.estado : (programacaoSemanalTreino && programacaoSemanalTreino.diasDescanso.includes(dia.id)
+      ? "descanso"
+      : treinos.some(treino => (treino.diasSemana || []).includes(dia.id)) ? "treino" : "sem-treino");
+    let idsSelecionados = estadoSalvo ? estadoSalvo.treinos : treinos.filter(treino => (treino.diasSemana || []).includes(dia.id)).map(treino => treino.id);
+    let cartao = document.createElement("section");
+    cartao.className = "card dia-config-programacao";
+    cartao.dataset.diaConfig = dia.id;
+    let titulo = document.createElement("h5");
+    titulo.textContent = dia.nome;
+    cartao.appendChild(titulo);
+
+    let opcoes = document.createElement("div");
+    opcoes.className = "opcoes-estado-dia";
+    [
+      { valor: "descanso", nome: "Descanso" },
+      { valor: "treino", nome: "Selecionar treino" },
+      { valor: "sem-treino", nome: "Sem treino planejado" }
+    ].forEach((opcao, indice) => {
+      let label = document.createElement("label");
+      label.className = "opcao-estado-dia";
+      let radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = `estado-dia-${dia.id}`;
+      radio.value = opcao.valor;
+      radio.dataset.estadoDia = "true";
+      radio.checked = modo === opcao.valor;
+      radio.addEventListener("change", () => {
+        if (radio.value !== "treino") cartao.querySelectorAll("[data-treino-dia-id]").forEach(input => { input.checked = false; });
+        listaTreinos.hidden = radio.value !== "treino";
+        marcarEditorProgramacaoSujo();
+      });
+      label.append(radio, document.createTextNode(opcao.nome));
+      opcoes.appendChild(label);
+    });
+    cartao.appendChild(opcoes);
+
+    let listaTreinos = document.createElement("div");
+    listaTreinos.className = "treinos-do-dia-editor";
+    listaTreinos.hidden = modo !== "treino";
+    if (!treinos.length) {
+      let vazio = document.createElement("p");
+      vazio.textContent = "Adicione um treino abaixo para associá-lo a este dia.";
+      listaTreinos.appendChild(vazio);
+    } else {
+      treinos.forEach(treino => {
+        let label = document.createElement("label");
+        label.className = "opcao-treino-do-dia";
+        let checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.dataset.treinoDiaId = treino.id;
+        checkbox.checked = idsSelecionados.includes(treino.id);
+        let nome = document.createElement("span");
+        nome.textContent = treino.nome || "Treino sem nome";
+        label.append(checkbox, nome);
+        listaTreinos.appendChild(label);
+      });
+    }
+    cartao.appendChild(listaTreinos);
+    container.appendChild(cartao);
+  });
+}
+
+function atualizarNomesTreinosNosDias() {
+  let nomes = new Map([...document.querySelectorAll("#treinosProgramacaoEditor > .sessao-programacao-editor")].map(sessao => [sessao.dataset.sessaoId, sessao.querySelector("[data-treino-nome]").value.trim() || "Treino sem nome"]));
+  document.querySelectorAll("[data-treino-dia-id]").forEach(checkbox => {
+    let nome = checkbox.parentElement.querySelector("span");
+    if (nome) nome.textContent = nomes.get(checkbox.dataset.treinoDiaId) || "Treino removido";
   });
 }
 
@@ -1431,7 +2206,14 @@ function criarEditorTreinoProgramado(treino, indice) {
   let excluirTreino = criarBotaoEditor("Excluir treino", "remover-treino-programado");
   excluirTreino.addEventListener("click", () => {
     if (!confirm("Remover este treino da programação? Isso não altera exercícios, metas nem históricos realizados.")) return;
+    let estadosDia = capturarEstadosDiasEditor();
+    let idRemovido = cartao.dataset.sessaoId;
     cartao.remove();
+    Object.values(estadosDia).forEach(estado => {
+      estado.treinos = estado.treinos.filter(id => id !== idRemovido);
+      if (estado.estado === "treino" && !estado.treinos.length) estado.estado = "sem-treino";
+    });
+    renderizarDiasEditorProgramacao(estadosDia);
     marcarEditorProgramacaoSujo();
   });
   cabecalho.appendChild(excluirTreino);
@@ -1446,28 +2228,9 @@ function criarEditorTreinoProgramado(treino, indice) {
   campoNome.placeholder = "Ex: Treino A";
   campoNome.dataset.treinoNome = "true";
   campoNome.value = treino.nome || `Treino ${indice + 1}`;
+  campoNome.addEventListener("input", atualizarNomesTreinosNosDias);
   rotuloNome.appendChild(campoNome);
   cartao.appendChild(rotuloNome);
-
-  let dias = document.createElement("fieldset");
-  dias.className = "dias-treino-programado";
-  let legendaDias = document.createElement("legend");
-  legendaDias.textContent = "Dias deste treino";
-  dias.appendChild(legendaDias);
-  let seletorDias = document.createElement("div");
-  seletorDias.className = "seletor-dias";
-  diasSemanaProgramacao.forEach(dia => {
-    let rotulo = document.createElement("label");
-    rotulo.className = "opcao-dia";
-    let input = document.createElement("input");
-    input.type = "checkbox";
-    input.dataset.diaTreino = dia.id;
-    input.checked = (treino.diasSemana || []).includes(dia.id);
-    rotulo.append(input, document.createTextNode(dia.curto));
-    seletorDias.appendChild(rotulo);
-  });
-  dias.appendChild(seletorDias);
-  cartao.appendChild(dias);
 
   let grupos = document.createElement("div");
   grupos.className = "grupos-editor-treino";
@@ -1600,6 +2363,7 @@ function adicionarBotaoOrdem(container, deslocamento, texto, item) {
     if (!destino) return;
     if (deslocamento < 0) item.parentElement.insertBefore(item, destino);
     else item.parentElement.insertBefore(destino, item);
+    if (item.classList.contains("sessao-programacao-editor")) renderizarDiasEditorProgramacao(capturarEstadosDiasEditor());
     marcarEditorProgramacaoSujo();
   });
   container.appendChild(botao);
@@ -1618,6 +2382,7 @@ function atualizarSeletoresGruposProgramados(sessao) {
 
 function adicionarTreinoNoEditorProgramacao() {
   if (!editorProgramacaoSemanalAtivo) return;
+  let estadosDia = capturarEstadosDiasEditor();
   let lista = document.getElementById("treinosProgramacaoEditor");
   let indice = lista.children.length;
   lista.appendChild(criarEditorTreinoProgramado({
@@ -1626,12 +2391,14 @@ function adicionarTreinoNoEditorProgramacao() {
     diasSemana: [],
     grupos: []
   }, indice));
+  renderizarDiasEditorProgramacao(estadosDia);
   marcarEditorProgramacaoSujo();
 }
 
 function capturarProgramacaoEditor() {
   let nome = document.getElementById("nomeProgramacaoSemanal").value.trim();
-  let descansos = [...document.querySelectorAll("[data-descanso-dia]:checked")].map(input => input.dataset.descansoDia);
+  let estadosDia = capturarEstadosDiasEditor();
+  let descansos = diasSemanaProgramacao.filter(dia => estadosDia[dia.id] && estadosDia[dia.id].estado === "descanso").map(dia => dia.id);
   let treinos = [...document.querySelectorAll("#treinosProgramacaoEditor > .sessao-programacao-editor")].map(sessao => {
     let grupos = [...sessao.querySelectorAll(":scope > .grupos-editor-treino > .grupo-editor-programado")].map(grupo => ({
       grupoMuscularId: grupo.dataset.grupoMuscularId,
@@ -1644,7 +2411,7 @@ function capturarProgramacaoEditor() {
     return {
       id: sessao.dataset.sessaoId,
       nome: sessao.querySelector("[data-treino-nome]").value.trim(),
-      diasSemana: [...sessao.querySelectorAll("[data-dia-treino]:checked")].map(input => input.dataset.diaTreino),
+      diasSemana: diasSemanaProgramacao.filter(dia => estadosDia[dia.id] && estadosDia[dia.id].estado === "treino" && estadosDia[dia.id].treinos.includes(sessao.dataset.sessaoId)).map(dia => dia.id),
       grupos: grupos
     };
   });
@@ -1661,6 +2428,12 @@ function capturarProgramacaoEditor() {
 
 function salvarProgramacaoSemanalPeloEditor() {
   if (!editorProgramacaoSemanalAtivo || !programacaoSemanalDisponivel || !treinoEstaDisponivel()) return;
+  let estadosDia = capturarEstadosDiasEditor();
+  let diaSemTreinoSelecionado = diasSemanaProgramacao.find(dia => estadosDia[dia.id] && estadosDia[dia.id].estado === "treino" && !estadosDia[dia.id].treinos.length);
+  if (diaSemTreinoSelecionado) {
+    alert(`${diaSemTreinoSelecionado.nome} está como “Selecionar treino”, mas nenhum treino foi marcado. Escolha ao menos um ou selecione outra opção.`);
+    return;
+  }
   let novaProgramacao = capturarProgramacaoEditor();
   if (!novaProgramacao.nome) { alert("Informe um nome para a programação semanal."); return; }
   if (!validarProgramacaoSemanal(novaProgramacao)) {
@@ -2406,11 +3179,11 @@ function atualizarListaExercicios() {
 
 
   // Exercícios já registrados
-  historicoTreino.filter(registro => exercicioPertenceAoGrupoSelecionado(registro.exercicio)).forEach(
+  historicoTreino.filter(registro => exercicioPertenceAoGrupoSelecionado(registro.exercicio, registro.grupoMuscularId)).forEach(
     function(registro) {
 
       if (
-        !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(registro.exercicio)) && exercicioPertenceAoGrupoSelecionado(registro.exercicio)
+        !nomes.some(nome => normalizarNomeTreino(nome) === normalizarNomeTreino(registro.exercicio)) && exercicioPertenceAoGrupoSelecionado(registro.exercicio, registro.grupoMuscularId)
       ) {
 
         nomes.push(
@@ -3070,40 +3843,13 @@ function atualizarResumoTreinos() {
         exercicios[nome].tipo ===
         "peso"
       ) {
-
-        if (
-          registro.carga !==
-            undefined &&
-          Number(
-            registro.carga
-          ) > 0
-        ) {
-
-          let carga =
-            Number(
-              registro.carga
-            );
-
-
-          if (
-            exercicios[nome]
-              .melhor === null ||
-            carga >
-              exercicios[nome]
-                .melhor
-          ) {
-
-            exercicios[nome]
-              .melhor =
-              carga;
-
-          }
-
-
-          exercicios[nome]
-            .ultimo =
-            carga;
-
+        let cargasRegistro = Array.isArray(registro.series)
+          ? registro.series.map(serie => Number(serie.carga)).filter(carga => Number.isFinite(carga) && carga > 0)
+          : (registro.carga !== undefined && registro.carga !== null && Number(registro.carga) > 0 ? [Number(registro.carga)] : []);
+        if (cargasRegistro.length) {
+          let melhorCarga = Math.max(...cargasRegistro);
+          if (exercicios[nome].melhor === null || melhorCarga > exercicios[nome].melhor) exercicios[nome].melhor = melhorCarga;
+          exercicios[nome].ultimo = cargasRegistro[cargasRegistro.length - 1];
         }
 
       }
@@ -3114,23 +3860,8 @@ function atualizarResumoTreinos() {
       // ======================================
 
       else {
-
-        let maiorSerie =
-          Math.max(
-
-            Number(
-              registro.serie1
-            ),
-
-            Number(
-              registro.serie2
-            ),
-
-            Number(
-              registro.serie3
-            )
-
-          );
+        let seriesRegistro = obterSeriesExecutadas(registro);
+        let maiorSerie = seriesRegistro.length ? Math.max(...seriesRegistro.map(serie => serie.repeticoes)) : 0;
 
 
         if (
@@ -3494,6 +4225,7 @@ function atualizarResumoSono() {
 function mostrarTela(nomeTela) {
 
   if (!confirmarSaidaEditorProgramacao(nomeTela)) return false;
+  if (nomeTela === "execucaoTreino" && !execucaoTreinoAtual) return false;
 
   let telas =
     document.querySelectorAll(
@@ -3628,13 +4360,8 @@ function mostrarDetalhesTreino(nomeExercicio) {
 
 
   registros.forEach(function(registro) {
-
-    let maiorSerie =
-      Math.max(
-        Number(registro.serie1),
-        Number(registro.serie2),
-        Number(registro.serie3)
-      );
+    let seriesRegistro = obterSeriesExecutadas(registro);
+    let maiorSerie = seriesRegistro.length ? Math.max(...seriesRegistro.map(serie => serie.repeticoes)) : 0;
 
 
     if (primeiroResultado === null) {
@@ -3668,13 +4395,8 @@ function mostrarDetalhesTreino(nomeExercicio) {
 
 
   registros.forEach(function(registro) {
-
-    let maiorSerie =
-      Math.max(
-        Number(registro.serie1),
-        Number(registro.serie2),
-        Number(registro.serie3)
-      );
+    let seriesRegistro = obterSeriesExecutadas(registro);
+    let maiorSerie = seriesRegistro.length ? Math.max(...seriesRegistro.map(serie => serie.repeticoes)) : 0;
 
 
     let carga =
@@ -3744,46 +4466,24 @@ function mostrarDetalhesTreino(nomeExercicio) {
     }
 
 
+    let nomeSessao = registro.nomeTreinoProgramado || "";
+    let celulasSeries = Array.from({ length: Math.max(3, ...registros.map(item => obterSeriesExecutadas(item).length)) }, (_, indice) => {
+      let serie = seriesRegistro[indice];
+      if (!serie) return "<td>—</td>";
+      let conteudo = Array.isArray(registro.series)
+        ? `${serie.carga === null ? "" : `${serie.carga} kg · `}${serie.repeticoes}`
+        : String(serie.repeticoes);
+      return `<td>${conteudo}</td>`;
+    }).join("");
+
     linhas += `
-
       <tr>
-
-        <td>
-          ${registro.data}
-        </td>
-
-        <td>
-          ${carga}
-        </td>
-
-        <td>
-          ${registro.serie1}
-        </td>
-
-        <td>
-          ${registro.serie2}
-        </td>
-
-        <td>
-          ${registro.serie3}
-        </td>
-
-        <td>
-
-          <strong>
-            ${maiorSerie}
-          </strong>
-
-          ${recorde}
-
-        </td>
-
-        <td>
-          ${evolucaoTreino}
-        </td>
-
+        <td>${registro.data || "—"}${nomeSessao ? `<br><small>${nomeSessao}</small>` : ""}</td>
+        <td>${carga}</td>
+        ${celulasSeries}
+        <td><strong>${maiorSerie}</strong>${recorde}</td>
+        <td>${evolucaoTreino}</td>
       </tr>
-
     `;
 
 
@@ -3811,21 +4511,11 @@ function mostrarDetalhesTreino(nomeExercicio) {
         <table>
 
           <tr>
-
-            <th>Data</th>
-
+            <th>Data / sessão</th>
             <th>Carga</th>
-
-            <th>S1</th>
-
-            <th>S2</th>
-
-            <th>S3</th>
-
+            ${Array.from({ length: Math.max(3, ...registros.map(registro => obterSeriesExecutadas(registro).length)) }, (_, indice) => `<th>S${indice + 1}</th>`).join("")}
             <th>Melhor</th>
-
             <th>Evolução</th>
-
           </tr>
 
           ${linhas}
@@ -5788,6 +6478,10 @@ document.addEventListener(
     inicializarGruposTreino();
 
     inicializarProgramacaoSemanal();
+
+    inicializarExecucaoTreino();
+
+    mostrarProgramacaoSemanal();
 
     atualizarListaExercicios();
 

@@ -87,11 +87,29 @@
       <button type="button" onclick="restaurarBackupProgramacaoSemanal()">Recuperar programação do backup</button>
     </div>
     <section id="resumoProgramacaoSemanal">
+      <div id="rascunhoExecucaoInvalido" class="card aviso-rascunho-execucao" role="alert" hidden>
+        <h3>Rascunho de execução não validado</h3>
+        <p id="mensagemRascunhoExecucaoInvalido"></p>
+        <button class="botao-secundario" type="button" onclick="exportarRascunhoExecucaoInvalido()">Baixar cópia do rascunho</button>
+        <button class="botao-remover-exercicio-execucao" type="button" onclick="descartarRascunhoExecucaoInvalido()">Descartar rascunho inválido</button>
+      </div>
+      <div id="execucaoPendente" class="card execucao-pendente" hidden>
+        <h3>Treino em andamento</h3>
+        <p id="mensagemExecucaoPendente"></p>
+        <div class="acoes-execucao-pendente">
+          <button class="botao-primario" type="button" onclick="retomarExecucaoTreino()">Retomar treino</button>
+          <button class="botao-secundario" type="button" onclick="cancelarExecucaoTreino()">Cancelar execução</button>
+        </div>
+      </div>
       <div id="programacaoVazia" class="card estado-vazio-treinos">
         <h3>Nenhuma programação cadastrada</h3>
         <p>Monte sua semana, associe treinos aos dias e consulte grupos, exercícios e séries planejadas.</p>
       </div>
       <div id="programacaoSemanaView" class="programacao-semana" aria-live="polite"></div>
+      <section class="sessoes-executadas card" aria-labelledby="tituloSessoesExecutadas">
+        <h3 id="tituloSessoesExecutadas">Treinos realizados</h3>
+        <div id="listaSessoesExecutadas" aria-live="polite"></div>
+      </section>
       <button id="botaoEditarProgramacao" class="botao-primario" type="button" onclick="abrirEditorProgramacaoSemanal()">Montar programação semanal</button>
     </section>
 
@@ -101,10 +119,11 @@
       <label for="nomeProgramacaoSemanal">Nome da programação:</label>
       <input id="nomeProgramacaoSemanal" type="text" maxlength="80" placeholder="Ex: Minha semana">
 
-      <fieldset class="descanso-programacao">
-        <legend>Dias de descanso</legend>
-        <div id="diasDescansoProgramacaoEditor" class="seletor-dias descanso-dias"></div>
-      </fieldset>
+      <section class="dias-programacao-editor" aria-labelledby="tituloDiasProgramacaoEditor">
+        <h4 id="tituloDiasProgramacaoEditor">Organize cada dia</h4>
+        <p>Escolha descanso, associe um ou mais treinos ou deixe o dia sem programação.</p>
+        <div id="diasProgramacaoEditor" class="lista-dias-programacao-editor"></div>
+      </section>
 
       <div id="treinosProgramacaoEditor" class="lista-edicao-treinos"></div>
       <button type="button" class="botao-secundario" onclick="adicionarTreinoNoEditorProgramacao()">＋ Adicionar treino</button>
@@ -115,6 +134,29 @@
     </section>
     <button class="saude" onclick="mostrarTela('treino')">← Voltar para tipos de treino</button>
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
+  </div>
+
+  <!-- EXECUÇÃO DE TREINO PROGRAMADO -->
+  <div id="execucaoTreino" class="tela">
+    <h2 id="tituloExecucaoTreino">Treino em andamento</h2>
+    <p id="origemExecucaoTreino" class="origem-execucao-treino"></p>
+    <p id="avisoRascunhoExecucao" class="aviso-rascunho-execucao" role="status" hidden></p>
+    <div id="listaExecucaoTreino" class="lista-execucao-treino"></div>
+    <section id="adicionarExercicioExecucao" class="card adicionar-exercicio-execucao">
+      <h3>Adicionar exercício à execução</h3>
+      <p>Este exercício será incluído somente nesta sessão; a programação permanece intacta.</p>
+      <label for="nomeExercicioExecucao">Nome do exercício</label>
+      <input id="nomeExercicioExecucao" type="text" maxlength="100" placeholder="Ex: Flexão de braço">
+      <label for="grupoExercicioExecucao">Grupo muscular</label>
+      <select id="grupoExercicioExecucao"></select>
+      <button class="botao-secundario" type="button" onclick="adicionarExercicioExecucao()">＋ Adicionar exercício</button>
+    </section>
+    <div class="acoes-execucao-treino">
+      <button id="botaoFinalizarExecucao" class="botao-primario" type="button" onclick="finalizarExecucaoTreino()">Finalizar e salvar treino</button>
+      <button id="botaoCancelarExecucao" class="botao-secundario" type="button" onclick="cancelarExecucaoTreino()">Cancelar execução</button>
+    </div>
+    <button class="saude" type="button" onclick="mostrarTela('meusTreinos')">← Voltar à programação</button>
+    <button class="saude" type="button" onclick="voltarInicio()">← Voltar para início</button>
   </div>
 
   <div id="treinoGrupo" class="tela">
