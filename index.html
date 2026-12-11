@@ -78,13 +78,41 @@
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
   </div>
 
-  <!-- PROGRAMACOES DE TREINO (EDITOR EM ETAPA FUTURA) -->
+  <!-- PROGRAMACAO SEMANAL -->
   <div id="meusTreinos" class="tela">
     <h2>Meus treinos cadastrados</h2>
-    <div class="card estado-vazio-treinos">
-      <h3>Nenhuma programação cadastrada</h3>
-      <p>Em breve você poderá criar e organizar seus próprios treinos aqui.</p>
+    <div id="programacaoIndisponivel" class="card aviso-programacao" role="alert" hidden>
+      <h3>Programação indisponível</h3>
+      <p id="mensagemErroProgramacao"></p>
+      <button type="button" onclick="restaurarBackupProgramacaoSemanal()">Recuperar programação do backup</button>
     </div>
+    <section id="resumoProgramacaoSemanal">
+      <div id="programacaoVazia" class="card estado-vazio-treinos">
+        <h3>Nenhuma programação cadastrada</h3>
+        <p>Monte sua semana, associe treinos aos dias e consulte grupos, exercícios e séries planejadas.</p>
+      </div>
+      <div id="programacaoSemanaView" class="programacao-semana" aria-live="polite"></div>
+      <button id="botaoEditarProgramacao" class="botao-primario" type="button" onclick="abrirEditorProgramacaoSemanal()">Montar programação semanal</button>
+    </section>
+
+    <section id="editorProgramacaoSemanal" class="editor-programacao card" hidden>
+      <h3>Programação semanal</h3>
+      <p>Associe cada treino a um ou mais dias. Dias sem treino podem ficar livres ou ser marcados como descanso.</p>
+      <label for="nomeProgramacaoSemanal">Nome da programação:</label>
+      <input id="nomeProgramacaoSemanal" type="text" maxlength="80" placeholder="Ex: Minha semana">
+
+      <fieldset class="descanso-programacao">
+        <legend>Dias de descanso</legend>
+        <div id="diasDescansoProgramacaoEditor" class="seletor-dias descanso-dias"></div>
+      </fieldset>
+
+      <div id="treinosProgramacaoEditor" class="lista-edicao-treinos"></div>
+      <button type="button" class="botao-secundario" onclick="adicionarTreinoNoEditorProgramacao()">＋ Adicionar treino</button>
+      <div class="acoes-programacao">
+        <button type="button" class="botao-primario" onclick="salvarProgramacaoSemanalPeloEditor()">Salvar programação</button>
+        <button type="button" class="botao-secundario" onclick="fecharEditorProgramacaoSemanal()">Voltar sem salvar</button>
+      </div>
+    </section>
     <button class="saude" onclick="mostrarTela('treino')">← Voltar para tipos de treino</button>
     <button class="saude" onclick="voltarInicio()">← Voltar para início</button>
   </div>

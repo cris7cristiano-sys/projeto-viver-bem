@@ -162,6 +162,320 @@ button {
   color: #26332d;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+.programacao-semana {
+  margin-top: 18px;
+}
+
+.nome-programacao-semanal {
+  margin: 8px 4px 16px;
+}
+
+.dia-programacao {
+  border: 1px solid #e1e8e3;
+  scroll-margin-top: 16px;
+}
+
+.dia-programacao-hoje {
+  border: 2px solid #76977f;
+  box-shadow: 0 4px 14px rgba(83, 119, 92, 0.16);
+}
+
+.cabecalho-dia-programacao,
+.cabecalho-editor-treino,
+.cabecalho-grupo-programado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cabecalho-dia-programacao h3,
+.cabecalho-editor-treino h4,
+.cabecalho-grupo-programado h5 {
+  margin: 0 auto 0 0;
+}
+
+.etiqueta-hoje {
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: #dce9df;
+  color: #26332d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.estado-dia-programacao {
+  margin-bottom: 0;
+  color: #68756e;
+}
+
+.resumo-treino-programado {
+  margin-top: 12px;
+  border-radius: 12px;
+  background: #f5f8f6;
+  padding: 12px;
+}
+
+.resumo-treino-programado summary {
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.resumo-grupo-programado {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.resumo-grupo-programado h4 {
+  margin: 0 0 5px;
+  font-size: 15px;
+}
+
+.resumo-grupo-programado ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.resumo-grupo-programado li + li {
+  margin-top: 5px;
+}
+
+.editor-programacao > p {
+  color: #68756e;
+  line-height: 1.45;
+}
+
+.editor-programacao fieldset {
+  min-width: 0;
+  margin: 18px 0;
+  padding: 12px;
+  border: 1px solid #d5ddd8;
+  border-radius: 12px;
+}
+
+.editor-programacao legend {
+  padding: 0 5px;
+  font-weight: 700;
+}
+
+.seletor-dias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.opcao-dia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 47px;
+  min-height: 42px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #f1f5f2;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.opcao-dia input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #54745d;
+}
+
+.lista-edicao-treinos {
+  display: grid;
+  gap: 14px;
+}
+
+.sessao-programacao-editor {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #e1e8e3;
+  box-shadow: none;
+}
+
+.sessao-programacao-editor > label {
+  display: block;
+  margin-top: 14px;
+  font-weight: 700;
+}
+
+.dias-treino-programado {
+  margin-top: 14px !important;
+}
+
+.grupos-editor-treino {
+  display: grid;
+  gap: 12px;
+}
+
+.grupo-editor-programado {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f5f8f6;
+}
+
+.cabecalho-grupo-programado h5 {
+  font-size: 15px;
+}
+
+.linha-exercicio-programado {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 84px minmax(160px, 1.2fr);
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.linha-exercicio-programado select,
+.linha-exercicio-programado input {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 8px;
+}
+
+.acoes-linha-exercicio {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.acoes-linha-exercicio > button {
+  width: auto !important;
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 8px 5px;
+  font-size: 12px;
+}
+
+.adicionar-grupo-programado {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.adicionar-grupo-programado select {
+  min-width: 0;
+}
+
+.botao-secundario {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #b9c8bd;
+  border-radius: 10px;
+  background: #f5f8f6;
+  color: #26332d;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.botao-editor-mini {
+  width: auto;
+  min-height: 38px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+.cabecalho-editor-treino > .botao-editor-mini,
+.cabecalho-grupo-programado > .botao-editor-mini {
+  width: auto !important;
+  flex: 0 0 auto;
+}
+
+.botao-ordenar {
+  min-width: 38px;
+}
+
+.acoes-programacao {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.aviso-programacao {
+  border: 1px solid #d9aa79;
+}
+
+.aviso-programacao button {
+  background: #684b2d;
+}
+
+.botao-primario {
+  width: 100%;
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  background: #26332d;
+  color: white;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 500px) {
+  .linha-exercicio-programado {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .linha-exercicio-programado select,
+  .linha-exercicio-programado .acoes-linha-exercicio {
+    grid-column: 1 / -1;
+  }
+
+  .acoes-linha-exercicio > button {
+    min-height: 40px;
+    padding: 8px;
+  }
+
+  .cabecalho-editor-treino {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .cabecalho-editor-treino h4 {
+    grid-column: 1 / -1;
+  }
+
+  .cabecalho-editor-treino > .botao-editor-mini {
+    width: 100% !important;
+    min-width: 0;
+    min-height: 44px;
+    padding: 9px 8px;
+    white-space: normal;
+  }
+
+  .cabecalho-editor-treino > .remover-treino-programado {
+    grid-column: 1 / -1;
+  }
+
+  .cabecalho-grupo-programado {
+    gap: 6px;
+  }
+
+  .cabecalho-grupo-programado button {
+    flex: 1 1 auto;
+  }
+
+  .adicionar-grupo-programado {
+    grid-template-columns: 1fr;
+  }
+}
+
 .formulario-novo-exercicio button {
   margin-top: 12px;
 }
