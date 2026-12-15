@@ -2284,14 +2284,48 @@ function criarEditorGrupoProgramado(grupoProgramado, indice) {
 
   let listaExercicios = document.createElement("div");
   listaExercicios.className = "exercicios-editor-programado";
-  (grupoProgramado.exercicios || []).forEach((exercicio, exercicioIndice) => listaExercicios.appendChild(criarLinhaExercicioProgramado(grupoProgramado.grupoMuscularId, exercicio, exercicioIndice)));
+  let exerciciosPlanejados = Array.isArray(grupoProgramado.exercicios) ? grupoProgramado.exercicios : [];
+  if (!exerciciosPlanejados.length) exerciciosPlanejados = [{}];
+  exerciciosPlanejados.forEach((exercicio, exercicioIndice) => listaExercicios.appendChild(criarLinhaExercicioProgramado(grupoProgramado.grupoMuscularId, exercicio, exercicioIndice)));
   cartao.appendChild(listaExercicios);
+
+  let avisoSemExercicios = document.createElement("div");
+  avisoSemExercicios.className = "aviso-sem-exercicios-programados";
+  avisoSemExercicios.hidden = true;
+  let mensagemSemExercicios = document.createElement("p");
+  mensagemSemExercicios.textContent = "Ainda não há exercícios ativos cadastrados neste grupo. Cadastre um para poder selecioná-lo no treino.";
+  avisoSemExercicios.appendChild(mensagemSemExercicios);
+  let botaoMostrarCadastro = criarBotaoEditor("＋ Cadastrar exercício na biblioteca", "abrir-cadastro-exercicio-programado");
+  botaoMostrarCadastro.addEventListener("click", () => {
+    formularioCadastro.hidden = !formularioCadastro.hidden;
+    if (!formularioCadastro.hidden) campoCadastro.focus();
+  });
+  avisoSemExercicios.appendChild(botaoMostrarCadastro);
+  cartao.appendChild(avisoSemExercicios);
+
+  let formularioCadastro = document.createElement("div");
+  formularioCadastro.className = "formulario-exercicio-programado";
+  formularioCadastro.hidden = true;
+  let campoCadastro = document.createElement("input");
+  campoCadastro.type = "text";
+  campoCadastro.maxLength = 100;
+  campoCadastro.placeholder = "Nome do exercício";
+  campoCadastro.setAttribute("aria-label", `Nome do exercício para ${grupoMuscular ? grupoMuscular.nome : "este grupo"}`);
+  formularioCadastro.appendChild(campoCadastro);
+  let botaoSalvarCadastro = criarBotaoEditor("Salvar na biblioteca", "salvar-exercicio-biblioteca-programado");
+  botaoSalvarCadastro.addEventListener("click", () => cadastrarExercicioDaProgramacao(grupoProgramado.grupoMuscularId, campoCadastro, cartao));
+  formularioCadastro.appendChild(botaoSalvarCadastro);
+  cartao.appendChild(formularioCadastro);
+
   let adicionar = criarBotaoEditor("＋ Adicionar exercício", "adicionar-exercicio-programado");
   adicionar.addEventListener("click", () => {
+    if (!bibliotecaExercicios.some(exercicio => exercicio.grupoMuscularId === grupoProgramado.grupoMuscularId && exercicio.ativo !== false)) return;
     listaExercicios.appendChild(criarLinhaExercicioProgramado(grupoProgramado.grupoMuscularId, {}, listaExercicios.children.length));
+    atualizarOpcoesExerciciosGrupo(cartao);
     marcarEditorProgramacaoSujo();
   });
   cartao.appendChild(adicionar);
+  atualizarOpcoesExerciciosGrupo(cartao);
   return cartao;
 }
 
@@ -2312,6 +2346,18 @@ function criarLinhaExercicioProgramado(grupoId, dados, indice) {
     seletor.add(new Option(nome, dados.exercicioId));
   }
   seletor.value = dados.exercicioId || "";
+  seletor.addEventListener("change", () => {
+    let grupoEditor = linha.closest(".grupo-editor-programado");
+    let duplicado = grupoEditor && [...grupoEditor.querySelectorAll("[data-exercicio-programado]")]
+      .some(outro => outro !== seletor && outro.value && outro.value === seletor.value);
+    if (duplicado) {
+      seletor.value = "";
+      alert("Esse exercício já foi adicionado a este grupo do treino.");
+    } else {
+      marcarEditorProgramacaoSujo();
+    }
+    atualizarOpcoesExerciciosGrupo(grupoEditor);
+  });
   linha.appendChild(seletor);
 
   let series = document.createElement("input");
@@ -2339,10 +2385,101 @@ function criarLinhaExercicioProgramado(grupoId, dados, indice) {
   adicionarBotaoOrdem(acoes, -1, "Mover exercício para cima", linha);
   adicionarBotaoOrdem(acoes, 1, "Mover exercício para baixo", linha);
   let remover = criarBotaoEditor("Remover", "remover-exercicio-programado");
-  remover.addEventListener("click", () => { linha.remove(); marcarEditorProgramacaoSujo(); });
+  remover.addEventListener("click", () => {
+    let grupoEditor = linha.closest(".grupo-editor-programado");
+    linha.remove();
+    atualizarOpcoesExerciciosGrupo(grupoEditor);
+    marcarEditorProgramacaoSujo();
+  });
   acoes.appendChild(remover);
   linha.appendChild(acoes);
   return linha;
+}
+
+function atualizarOpcoesExerciciosGrupo(grupoEditor) {
+  if (!grupoEditor) return;
+  let linhas = [...grupoEditor.querySelectorAll(":scope > .exercicios-editor-programado > .linha-exercicio-programado")];
+  let exerciciosAtivos = bibliotecaExercicios.filter(exercicio => exercicio.grupoMuscularId === grupoEditor.dataset.grupoMuscularId && exercicio.ativo !== false);
+  let aviso = grupoEditor.querySelector(".aviso-sem-exercicios-programados");
+  let formulario = grupoEditor.querySelector(".formulario-exercicio-programado");
+  let adicionar = grupoEditor.querySelector(".adicionar-exercicio-programado");
+  if (aviso) aviso.hidden = exerciciosAtivos.length > 0;
+  if (adicionar) {
+    adicionar.disabled = exerciciosAtivos.length === 0;
+    adicionar.title = exerciciosAtivos.length === 0 ? "Cadastre um exercício neste grupo para adicionar outras linhas." : "Adicionar outro exercício";
+  }
+
+  linhas.forEach(linha => {
+    let seletor = linha.querySelector("[data-exercicio-programado]");
+    if (!seletor) return;
+    let selecionado = seletor.value;
+    seletor.replaceChildren(new Option("Selecione um exercício", ""));
+    exerciciosAtivos.forEach(exercicio => seletor.add(new Option(exercicio.nome, exercicio.id)));
+    if (selecionado && !exerciciosAtivos.some(exercicio => exercicio.id === selecionado)) {
+      let existente = bibliotecaExercicios.find(exercicio => exercicio.id === selecionado);
+      seletor.add(new Option(existente ? `${existente.nome} (inativo)` : "Exercício indisponível", selecionado));
+    }
+    seletor.value = selecionado;
+    let selecionadosEmOutrasLinhas = new Set(linhas
+      .filter(outraLinha => outraLinha !== linha)
+      .map(outraLinha => outraLinha.querySelector("[data-exercicio-programado]")?.value)
+      .filter(Boolean));
+    [...seletor.options].forEach(opcao => {
+      if (opcao.value) opcao.disabled = selecionadosEmOutrasLinhas.has(opcao.value);
+    });
+  });
+
+  if (!exerciciosAtivos.length && formulario) formulario.hidden = true;
+}
+
+function cadastrarExercicioDaProgramacao(grupoId, campo, grupoEditor) {
+  if (!treinoEstaDisponivel() || !grupoEditor || !campo) return false;
+  let grupo = gruposTreinoCatalogo.find(item => item.id === grupoId && item.ativo !== false);
+  let nome = campo.value.trim();
+  if (!grupo) { alert("O grupo muscular selecionado não está disponível."); return false; }
+  if (!nome) { alert("Informe o nome do exercício."); campo.focus(); return false; }
+
+  let bibliotecaNova = JSON.parse(JSON.stringify(bibliotecaExercicios));
+  let existente = bibliotecaNova.find(exercicio => normalizarNomeTreino(exercicio.nome) === normalizarNomeTreino(nome));
+  if (existente && existente.grupoMuscularId && existente.grupoMuscularId !== grupoId) {
+    alert(`Esse exercício já está cadastrado em ${obterGrupoMuscularPorId(existente.grupoMuscularId)}. Ele não foi duplicado.`);
+    return false;
+  }
+  if (existente && !existente.grupoMuscularId) {
+    alert("Esse exercício já existe e aguarda classificação. Classifique-o na tela Metas para preservar seus vínculos; ele não foi duplicado.");
+    return false;
+  }
+  if (existente && existente.ativo !== false) {
+    alert("Esse exercício já está ativo neste grupo.");
+    return false;
+  }
+
+  if (existente) {
+    existente.ativo = true;
+  } else {
+    existente = {
+      id: gerarIdExercicioTreino(),
+      nome: nome,
+      grupoMuscular: grupo.nome,
+      grupoMuscularId: grupo.id,
+      ativo: true,
+      classificacaoPendente: false
+    };
+    bibliotecaNova.push(existente);
+  }
+
+  if (!gravarBibliotecaComRollback(bibliotecaNova)) return false;
+  bibliotecaExercicios = bibliotecaNova;
+  atualizarOpcoesExerciciosGrupo(grupoEditor);
+  let linhaVazia = [...grupoEditor.querySelectorAll("[data-exercicio-programado]")].find(seletor => !seletor.value);
+  if (linhaVazia) linhaVazia.value = existente.id;
+  atualizarOpcoesExerciciosGrupo(grupoEditor);
+  let formulario = campo.closest(".formulario-exercicio-programado");
+  if (formulario) formulario.hidden = true;
+  campo.value = "";
+  marcarEditorProgramacaoSujo();
+  alert(`Exercício adicionado à biblioteca do grupo ${grupo.nome} e selecionado para este treino.`);
+  return true;
 }
 
 function criarBotaoEditor(texto, classe) {

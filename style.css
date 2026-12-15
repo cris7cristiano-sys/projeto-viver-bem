@@ -368,6 +368,48 @@ button {
   min-width: 0;
 }
 
+.aviso-sem-exercicios-programados {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #d9e2dc;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.aviso-sem-exercicios-programados p {
+  margin: 0 0 10px;
+  color: #59675f;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.aviso-sem-exercicios-programados .botao-editor-mini,
+.formulario-exercicio-programado .botao-editor-mini {
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+}
+
+.formulario-exercicio-programado {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.formulario-exercicio-programado[hidden] {
+  display: none !important;
+}
+
+.formulario-exercicio-programado input {
+  min-width: 0;
+  width: 100%;
+}
+
+.adicionar-exercicio-programado:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .botao-secundario {
   width: 100%;
   padding: 11px;
